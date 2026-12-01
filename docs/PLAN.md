@@ -80,7 +80,7 @@ Done when: every [verify] item is answered in `resolume-api-notes.md`, and SPEC.
       (tests/recovery.rs with the mock; port loss via the injectable clock supervisor.)
 - [x] Release build, Windows run instructions in `README.md` (`scripts/release.ps1`).
 
-## M11 — "Sequence" FFGL source plugin (SPEC §12)  (shipped in 0.2.0; boxes below to tidy, see Release 0.5.0)
+## M11 — "Sequence" FFGL source plugin (SPEC §12)  ✓ done (shipped in 0.2.0, boxes ticked 2026-12-01)
 Follow `ffgl-plugins/AGENTS.md` (verify SDK headers, build and run every test, check the host log).
 - [x] M11a probe: minimal source plugin with a `Sequence` text parameter that logs render calls;
       installed in Resolume (Uli restarts Resolume). Record in `resolume-api-notes.md`: render when
@@ -90,11 +90,11 @@ Follow `ffgl-plugins/AGENTS.md` (verify SDK headers, build and run every test, c
       `/plugin/v1/runtime?name=` (running, pos, pass, bar.beat); auto-set the plugin's `Sequence`
       parameter on `§` clips; tests against the mock. (Done as one line-based endpoint,
       `/plugin/v1/view.txt`, format in crates/seq-app/src/plugin_view.rs.)
-- [ ] M11c plugin `ffgl/` (moved from `ffgl-plugins/seq_view/` on 2026-10-27): FFGL 2.1 source, unique 4-char ID, worker thread
+- [x] M11c plugin `ffgl/` (moved from `ffgl-plugins/seq_view/` on 2026-10-27): FFGL 2.1 source, unique 4-char ID, worker thread
       (WinHTTP) polling the sequencer, thumbnails decoded off the render thread (stb_image),
       timeline rendering with playhead; test harness per repo convention (hidden WGL context, real
       FBO, PNG preview); confirmed loading and rendering in Resolume.
-- [ ] Docs: plugin README, sequencer README (setup with the plugin instead of Blank).
+- [x] Docs: plugin README, sequencer README (setup with the plugin instead of Blank).
 
 ## 1/16 grid  ✓ done 2026-11-01
 - [x] File format v2: step lengths in sixteenths (6 ticks); v1 files migrated on load (×2),
@@ -137,7 +137,7 @@ Plan and checkboxes: `docs/M12-desktop-shell.md` (phases A–G). Precedes the op
       slot sequence runs; also whether the slot's thumbnail updates after a media drop (Resolume kept
       its `last_update`, notes §15; the UI keys thumbnails by content as well).
 
-## M15 — Themes (SPEC §9.7)  ✓ done 2026-11-18 (Windows check pending)
+## M15 — Themes (SPEC §9.7)  ✓ done 2026-11-18 (Windows check by Uli 2026-12-01)
 Asked for on 2026-11-18, before M14: a look of its own instead of the typical generated-app look.
 - [x] Direction chosen from a comparison of four looks: Rack (cool slate, cyan accent, square corners,
       condensed labels, no glow) becomes the default; the mockup's tokens and `web/src/tokens.css` updated.
@@ -147,7 +147,7 @@ Asked for on 2026-11-18, before M14: a look of its own instead of the typical ge
 - [x] Colour and font editor; save as new theme, save changes, delete; stored in `settings.json`,
       sent to every UI (`appearance`); validated in the app; integration test.
 - [x] Fonts bundled (OFL 1.1) with their notices in the third-party licences; `§ SEQ` logo in Unbounded.
-- [ ] Windows check: desktop window and splash colours, fonts in WebView2, release zip size.
+- [x] Windows check: desktop window and splash colours, fonts in WebView2, release zip size.
 
 ## M16 — Sync SEQ layer (SPEC §7.6)  ✓ done 2026-11-19
 Asked for on 2026-11-18: a button that creates the SEQ layer if needed and adds a `§` clip (with the FFGL
@@ -367,7 +367,7 @@ Resolume and can run whenever he has time; the rest in the order below. One mile
       loop, `last` with infinite repeat), where it shows (button, dialog, jump to the step).
 - [ ] Build (pure checks in `seq-core` where possible), UI, docs.
 
-## M27 — LUT preview side by side (requested by Uli 2026-11-25, SPEC §14.4)  ✓ done 2026-11-25 (not yet checked in a browser)
+## M27 — LUT preview side by side (requested by Uli 2026-11-25, SPEC §14.4)  ✓ done 2026-11-25 (checked in a browser by Uli 2026-12-01)
 - [x] LUT tab preview: instead of the movable split, two panels next to each other: left the sample image as it is,
       right the same image with the LUT applied. Both scale the image to fit their panel (aspect kept, no cropping).
 - [x] Keep the current sample images (and the "your clips" source); SPEC §14.4 and the manual (LUTs) updated.
@@ -410,6 +410,6 @@ draft; the live checks of M21 and M25 were.
 - [ ] Housekeeping: M11c and the plugin docs boxes (shipped since 0.2.0; the "⟵ next" markers are already gone); dependency PRs
       (cargo/npm/actions minor bumps; TypeScript 7 only after `npm run check` passes); LUT effects in layer groups
       (optional).
-- [ ] Open checks: M6 (2 lanes in time, live), M10 2 h soak, M13 slot lanes live, M15 Windows look and zip size,
+- [ ] Open checks: M6 (2 lanes in time, live), M10 2 h soak, M13 slot lanes live,
       M18 33³ `.cube`, `DOMAIN_MIN/MAX`, reload speed.
 - [ ] Changelog, manual, landing page; `docs/RELEASING.md`.
