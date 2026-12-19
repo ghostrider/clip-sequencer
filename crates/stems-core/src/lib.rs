@@ -7,6 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
+mod hpss;
+
+pub use hpss::{CentredFrame, FastFrame, Hpss, HpssEvent, ParamError};
+
 /// STFT and HPSS settings. The defaults are the design's starting values, to be tuned on test material.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HpssParams {

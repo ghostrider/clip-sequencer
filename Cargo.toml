@@ -28,6 +28,7 @@ publish = false
 seq-core = { path = "crates/seq-core" }
 lut-core = { path = "crates/lut-core" }
 stems-core = { path = "crates/stems-core" }
+realfft = "3"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"

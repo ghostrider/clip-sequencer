@@ -412,8 +412,11 @@ control" (2026-12-19). The UI is open; the tab is a placeholder until the engine
 Tasks:
 - [x] Scaffold (2026-12-19): `stems-core` crate (HPSS params, pseudo-stem bands), Stems tab (Ctrl+4) with placeholder.
 - [ ] Test material + offline prototype (Python/librosa): tune FFT size, hop, median lengths, margin, band edges.
-- [ ] `stems-core`: STFT, dual harmonic estimate (causal + centred), soft masks, band features, onsets, normaliser.
-      Offline WAV mode in tests; golden files.
+- [x] `stems-core` HPSS (2026-12-19): streaming STFT (Hann, amplitude-normalised), sliding sorted-window medians,
+      dual harmonic estimate (causal fast path for percussive, centred split P/H/R with `lookahead()` = 8 frames),
+      soft masks with margin. Tests on synthetic tones and clicks; `examples/throughput` ≈ 37× real time on a
+      2-core cloud VM.
+- [ ] `stems-core`: band features, onsets, normaliser. Offline WAV mode in tests; golden files.
 - [ ] `seq-app`: audio input (`cpal`), lock-free hand-off, analysis thread, OSC output (address map from the design).
 - [ ] Stems tab: input device and level, meters per stem, thresholds, OSC target. Decide the layout first.
 - [ ] Live check: latency (loopback + 240 fps video), 3 h soak.

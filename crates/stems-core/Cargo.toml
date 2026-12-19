@@ -11,4 +11,5 @@ publish.workspace = true
 description = "Pure stem-analysis core: HPSS and per-stem control signals from audio frames (no IO)"
 
 [dependencies]
+realfft.workspace = true
 serde.workspace = true
