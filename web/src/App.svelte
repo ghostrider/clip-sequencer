@@ -16,6 +16,7 @@
   import PluginDialog from './components/PluginDialog.svelte';
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LutTab from './components/LutTab.svelte';
+  import StemsTab from './components/StemsTab.svelte';
   import Splitter from './components/Splitter.svelte';
 
   // Panel widths of the Sequencer tab (drag the handles; remembered in this browser / window).
@@ -53,9 +54,9 @@
         return;
       }
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
       e.preventDefault();
-      app.setTab(e.key === '1' ? 'sequencer' : e.key === '2' ? 'luts' : 'console');
+      app.setTab(e.key === '1' ? 'sequencer' : e.key === '2' ? 'luts' : e.key === '3' ? 'console' : 'stems');
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
@@ -130,6 +131,8 @@
     <Console />
   {:else if app.tab === 'luts'}
     <LutTab />
+  {:else if app.tab === 'stems'}
+    <StemsTab />
   {:else}
     <div class="body seq-body" style:--left-w="{widths.left}px" style:--right-w="{widths.right}px">
       <SequenceList />

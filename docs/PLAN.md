@@ -399,6 +399,26 @@ Today the UI server answers only on `127.0.0.1` (SPEC §12.2). Let another compu
       on the LAN address; on: answers, foreign Origin still refused).
 - [ ] Docs: manual (Preferences, privacy/security), README, SECURITY.md, changelog. Shares the network part with M28.
 
+## M30 — Stems tab: per-stem control signals (requested by Uli 2026-12-19)
+Live HPSS analysis of the DJ output (booth or master out into an audio interface) gives per-stem control signals
+(kick, snare/clap, hats, bass, melodic, vocal presence, texture), sent to Resolume over OSC. Only numbers, never
+audio, so it works with Tidal, Beatport streaming or files alike. Design doc: "Real-time HPSS stem analyser for VJ
+control" (2026-12-19). The UI is open; the tab is a placeholder until the engine is in.
+- **Code:** DSP in a new pure crate `stems-core` (no IO, no clock, like `lut-core`); audio input, threads and OSC in
+  `seq-app`, off the engine task (nothing on the sequencer's timing path may wait for it).
+- **Later:** per-track feature cache keyed by track ID from a deck adapter (StageLinQ, Pro DJ Link), replayed by
+  playhead with an early-send offset.
+
+Tasks:
+- [x] Scaffold (2026-12-19): `stems-core` crate (HPSS params, pseudo-stem bands), Stems tab (Ctrl+4) with placeholder.
+- [ ] Test material + offline prototype (Python/librosa): tune FFT size, hop, median lengths, margin, band edges.
+- [ ] `stems-core`: STFT, dual harmonic estimate (causal + centred), soft masks, band features, onsets, normaliser.
+      Offline WAV mode in tests; golden files.
+- [ ] `seq-app`: audio input (`cpal`), lock-free hand-off, analysis thread, OSC output (address map from the design).
+- [ ] Stems tab: input device and level, meters per stem, thresholds, OSC target. Decide the layout first.
+- [ ] Live check: latency (loopback + 240 fps video), 3 h soak.
+- [ ] Docs: SPEC section, manual page, changelog.
+
 ## M14 — In-app update (SPEC §15) — see above, now part of 0.5 with full replacement
 
 ## Release 0.5.0 — before tagging
