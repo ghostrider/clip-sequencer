@@ -1,0 +1,14 @@
+[package]
+name = "stems-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+publish.workspace = true
+description = "Pure stem-analysis core: HPSS and per-stem control signals from audio frames (no IO)"
+
+[dependencies]
+serde.workspace = true
