@@ -10,6 +10,8 @@
 //!   residual, with the harmonic estimate centred on that frame. Slower, but cleaner; meant for bass, melodic and
 //!   texture signals, which change slowly.
 //!
+//! Within one step the centred event (if any) comes first, then the fast event of the newest frame.
+//!
 //! Magnitudes are amplitude-normalised: a full-scale sine reads about 1.0 in its peak bin. No allocation after
 //! [`Hpss::new`].
 
@@ -20,6 +22,7 @@ use std::sync::Arc;
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 
+use crate::sorted::{sorted_insert, sorted_remove};
 use crate::HpssParams;
 
 /// Guards the soft masks against 0/0 in silence.
@@ -140,7 +143,10 @@ pub struct Hpss {
     time_win: Vec<f32>,
     /// Sorted window across frequency for the percussive estimate.
     freq_win: Vec<f32>,
+    /// Causal harmonic estimate (fast path) and centred one.
     h_est: Vec<f32>,
+    h_centred: Vec<f32>,
+    out_fast: Vec<f32>,
     out_p: Vec<f32>,
     out_h: Vec<f32>,
     out_r: Vec<f32>,
@@ -182,6 +188,8 @@ impl Hpss {
             time_win: vec![0.0; bins * params.harmonic_len],
             freq_win: vec![0.0; params.percussive_len],
             h_est: vec![0.0; bins],
+            h_centred: vec![0.0; bins],
+            out_fast: vec![0.0; bins],
             out_p: vec![0.0; bins],
             out_h: vec![0.0; bins],
             out_r: vec![0.0; bins],
@@ -266,10 +274,11 @@ impl Hpss {
         let index = self.frames;
         self.frames += 1;
 
+        // Fast path's percussive part of the newest frame.
         {
             let cur = self.history.back().expect("just pushed");
             for (((o, mag), pe), he) in self
-                .out_p
+                .out_fast
                 .iter_mut()
                 .zip(&cur.mag)
                 .zip(&cur.p_est)
@@ -277,21 +286,17 @@ impl Hpss {
             {
                 *o = mag * mask_p(*pe, *he, power, margin);
             }
-            on_event(HpssEvent::Fast(FastFrame {
-                index,
-                magnitude: &cur.mag,
-                percussive: &self.out_p,
-            }));
         }
 
-        // Centred path: once `harmonic_len` frames are in, split the middle one.
+        // Centred path first (once `harmonic_len` frames are in, split the middle one), so a consumer that acts on
+        // the fast frame already has the freshest centred data.
         if self.history.len() == l {
-            for (b, h) in self.h_est.iter_mut().enumerate() {
+            for (b, h) in self.h_centred.iter_mut().enumerate() {
                 *h = self.time_win[b * l + l / 2];
             }
             let centre = &self.history[l / 2];
             for b in 0..centre.mag.len() {
-                let (pe, he, mag) = (centre.p_est[b], self.h_est[b], centre.mag[b]);
+                let (pe, he, mag) = (centre.p_est[b], self.h_centred[b], centre.mag[b]);
                 let (mp, mh) = (mask_p(pe, he, power, margin), mask_h(pe, he, power, margin));
                 // Residual as the remainder, so the three parts always add up to the magnitude.
                 let (vp, vh) = (mag * mp, mag * mh);
@@ -307,6 +312,13 @@ impl Hpss {
                 residual: &self.out_r,
             }));
         }
+
+        let cur = self.history.back().expect("just pushed");
+        on_event(HpssEvent::Fast(FastFrame {
+            index,
+            magnitude: &cur.mag,
+            percussive: &self.out_fast,
+        }));
     }
 }
 
@@ -330,24 +342,6 @@ fn mask_p(p_est: f32, h_est: f32, power: f32, margin: f32) -> f32 {
 fn mask_h(p_est: f32, h_est: f32, power: f32, margin: f32) -> f32 {
     let h = pw(h_est, power);
     h / (h + pw(margin * p_est, power) + EPS)
-}
-
-/// Inserts `v` into `win[..len - 1]` (sorted), keeping `win[..len]` sorted.
-fn sorted_insert(win: &mut [f32], v: f32) {
-    let len = win.len();
-    let at = win[..len - 1].partition_point(|x| x.total_cmp(&v).is_lt());
-    win.copy_within(at..len - 1, at + 1);
-    win[at] = v;
-}
-
-/// Removes one `v` from the sorted `win`; `win[..len - 1]` stays sorted.
-fn sorted_remove(win: &mut [f32], v: f32) {
-    let at = win.partition_point(|x| x.total_cmp(&v).is_lt());
-    debug_assert!(
-        at < win.len() && win[at].total_cmp(&v).is_eq(),
-        "value not in window"
-    );
-    win.copy_within(at + 1.., at);
 }
 
 /// Median of `mag` across `len` bins around each bin (window clipped at the edges), sliding one bin at a time.

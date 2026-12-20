@@ -416,7 +416,15 @@ Tasks:
       dual harmonic estimate (causal fast path for percussive, centred split P/H/R with `lookahead()` = 8 frames),
       soft masks with margin. Tests on synthetic tones and clicks; `examples/throughput` ≈ 37× real time on a
       2-core cloud VM.
-- [ ] `stems-core`: band features, onsets, normaliser. Offline WAV mode in tests; golden files.
+- [x] `stems-core` features (2026-12-20): `StemAnalyser` → one `StemFrame` per hop (levels 0..1, envelopes dB,
+      triggers with velocity, brightness). Trigger rules beyond flux + median threshold: level floor (18 dB under the
+      stem's recent peak), snare dominance (−10 dB vs the other percussive bands). Normaliser with presence floor
+      (30 dB under the loudest stem reads 0); bass ducked 250 ms after a kick. Bands changed after measuring: snare
+      800 Hz–5 kHz, texture 3–16 kHz. `examples/analyse_wav` (CSV) + `scripts/plot_features.py`, `scripts/make_demo.py`.
+      On the synthetic demo: kick 95/96 (first beat in warm-up), snare 16/16, hats 96/96, 9–19 ms after the hit.
+- [ ] Tune on real tracks (Uli's own files): open points are kick tails in bass (~0.2 residual), bass notes with
+      sharp attacks firing the kick (8 of 64 in the demo), normaliser start-up, brightness in drum-only parts.
+      Then golden files from those clips.
 - [ ] `seq-app`: audio input (`cpal`), lock-free hand-off, analysis thread, OSC output (address map from the design).
 - [ ] Stems tab: input device and level, meters per stem, thresholds, OSC target. Decide the layout first.
 - [ ] Live check: latency (loopback + 240 fps video), 3 h soak.

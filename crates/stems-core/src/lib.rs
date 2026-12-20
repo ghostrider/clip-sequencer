@@ -7,9 +7,15 @@
 
 use serde::{Deserialize, Serialize};
 
+mod features;
 mod hpss;
+mod sorted;
 
+pub use features::{FeatureParams, OnsetParams, StemAnalyser, StemFrame, StemSettings};
 pub use hpss::{CentredFrame, FastFrame, Hpss, HpssEvent, ParamError};
+
+/// Number of [`Stem`]s.
+pub const STEM_COUNT: usize = 6;
 
 /// STFT and HPSS settings. The defaults are the design's starting values, to be tuned on test material.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,6 +83,35 @@ pub enum Stem {
     Texture,
 }
 
+impl Stem {
+    /// All stems, in the order of [`StemFrame`]'s arrays.
+    pub const ALL: [Stem; STEM_COUNT] = [
+        Stem::Kick,
+        Stem::Snare,
+        Stem::Hats,
+        Stem::Bass,
+        Stem::Melodic,
+        Stem::Texture,
+    ];
+
+    /// Position in [`Stem::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Lower-case name, as used in OSC addresses and CSV headers.
+    pub fn name(self) -> &'static str {
+        match self {
+            Stem::Kick => "kick",
+            Stem::Snare => "snare",
+            Stem::Hats => "hats",
+            Stem::Bass => "bass",
+            Stem::Melodic => "melodic",
+            Stem::Texture => "texture",
+        }
+    }
+}
+
 /// A pseudo-stem: one HPSS component restricted to a frequency band.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StemBand {
@@ -98,11 +133,11 @@ pub fn default_bands() -> Vec<StemBand> {
     };
     vec![
         b(Kick, Percussive, 40.0, 120.0),
-        b(Snare, Percussive, 150.0, 4_000.0),
+        b(Snare, Percussive, 800.0, 5_000.0),
         b(Hats, Percussive, 6_000.0, 16_000.0),
         b(Bass, Harmonic, 30.0, 200.0),
         b(Melodic, Harmonic, 200.0, 8_000.0),
-        b(Texture, Residual, 20.0, 20_000.0),
+        b(Texture, Residual, 3_000.0, 16_000.0),
     ]
 }
 
