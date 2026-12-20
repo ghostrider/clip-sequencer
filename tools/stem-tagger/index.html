@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stem tagger</title>
+<style>
+  :root { --bg:#15171a; --panel:#1e2125; --line:#2c3036; --text:#d8dce2; --dim:#8a919b;
+          --kick:#ff8a3d; --kickadd:#ffd23d; --snare:#4fc3f7; --snareadd:#a5f3fc; --break:#c2185b; --ignore:#607d8b;
+          --play:#7cfc8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, sans-serif; }
+  header, .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:6px 10px; background:var(--panel);
+                 border-bottom:1px solid var(--line); }
+  select, input, button { background:#262a30; color:var(--text); border:1px solid var(--line); border-radius:4px;
+                          padding:3px 6px; font:inherit; }
+  button { cursor:pointer; } button:hover { border-color:var(--dim); }
+  input[type=number] { width:80px; }
+  label { display:inline-flex; gap:4px; align-items:center; color:var(--dim); }
+  #file { min-width:380px; }
+  #msg { color:var(--dim); margin-left:auto; }
+  #msg.err { color:#ff6b6b; }
+  canvas { display:block; width:100%; }
+  #overview { height:56px; border-bottom:1px solid var(--line); cursor:pointer; }
+  #main { height:410px; cursor:crosshair; }
+  .help { padding:6px 10px; color:var(--dim); border-top:1px solid var(--line); }
+  .help b { color:var(--text); font-weight:600; }
+  .sep { width:1px; height:20px; background:var(--line); }
+  #time { font-variant-numeric:tabular-nums; min-width:110px; }
+  textarea { width:100%; height:60px; background:#262a30; color:var(--text); border:1px solid var(--line);
+             border-radius:4px; font:inherit; padding:4px; }
+  .notes { padding:6px 10px; }
+  #pat { position:fixed; display:none; z-index:11; background:#1d2025; border:1px solid var(--line); border-radius:6px;
+         padding:10px; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  #pat .row { display:flex; align-items:center; gap:2px; margin:2px 0; }
+  #pat .row span { width:44px; color:var(--dim); font-size:11px; }
+  #pat .step { width:22px; height:22px; border:1px solid var(--line); background:#262a30; border-radius:3px; padding:0;
+               color:var(--dim); font-size:9px; cursor:pointer; }
+  #pat .step.beat { border-color:#5a616b; }
+  #pat .step.on { background:var(--kick); border-color:var(--kick); }
+  #pat .step.gap { margin-left:6px; }
+  #pat .bar { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Stem tagger</strong>
+  <select id="file" title="Library: tracks and their tagging status"></select>
+  <label>Status <select id="status"><option value="draft">draft</option><option value="done">done</option></select></label>
+  <span id="msg">loading…</span>
+</header>
+<div class="bar">
+  <button id="play" title="Space">▶ Play</button>
+  <span id="time">0:00.000</span>
+  <div class="sep"></div>
+  <label>BPM <input id="bpm" type="number" step="0.01" min="40" max="250"></label>
+  <label>Beat at <input id="beat" type="number" step="0.001"> s</label>
+  <button id="nudgeL" title="Move the grid 5 ms earlier">◀ 5 ms</button>
+  <button id="nudgeR" title="Move the grid 5 ms later">5 ms ▶</button>
+  <button id="gridReset" title="Back to the detected grid">auto grid</button>
+  <button id="structReset" title="Drop your structure edits, back to the detected structure">auto structure</button>
+  <div class="sep"></div>
+  <label>Snap <select id="snap"><option value="onset">to attack</option><option value="grid">to grid</option><option value="off">off</option></select></label>
+  <div class="sep"></div>
+  <label>Kick from <select id="kickBase"></select></label>
+  <label><input id="kickDone" type="checkbox"> kicks complete</label>
+  <label>Snare from <select id="snareBase"></select></label>
+  <label><input id="snareDone" type="checkbox"> snares complete</label>
+  <div class="sep"></div>
+  <label><input id="clickKick" type="checkbox" checked> kick clicks</label>
+  <label><input id="clickSnare" type="checkbox"> snare clicks</label>
+  <label>Music <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+  <label>Compare <select id="compare"></select></label>
+</div>
+<canvas id="overview"></canvas>
+<canvas id="main"></canvas>
+<select id="pick" size="9" style="position:fixed; display:none; z-index:10"></select>
+<div id="pat">
+  <div class="bar" style="margin-top:0"><b id="patTitle"></b>
+    <label>Length <select id="patLen"><option value="1">1 bar</option><option value="2">2 bars</option>
+      <option value="4" selected>4 bars</option><option value="8">8 bars</option></select></label></div>
+  <div id="patGrid"></div>
+  <div class="bar">
+    <button id="patFrom" title="read the pattern from the kicks at the start of the section">from kicks</button>
+    <button id="patClear">clear</button>
+    <button id="patApply">apply to section</button>
+    <button id="patApplyAll"></button>
+    <button id="patClose">close</button>
+  </div>
+</div>
+<div class="help">
+  <b>Kick / snare lane:</b> click = add (snapped) or remove the marker under the mouse; click a crossed-out marker to bring it back; Shift+click = add without snap.
+  Ctrl+drag = remove all markers in the range; Ctrl+Shift+drag = bring back the auto markers in the range.
+  <b>Structure lane:</b> drag an edge = move it (eighth notes; Shift: whole bars); drag inside = mark a break; click a section = label, no kicks, kick pattern, split, merge.
+  Breaks and sections marked "no kicks" hide the auto kicks inside them.
+  <b>Waveform:</b> click = seek, drag = scroll. <b>Wheel</b> = zoom.
+  <b>Keys:</b> Space play/pause · K / S add kick / snare at the playhead · B start/end a break · ←/→ one bar (Shift: one beat) · +/− zoom · Ctrl+Z / Ctrl+Y undo / redo.
+  Saved automatically.
+</div>
+<div class="notes"><textarea id="notes" placeholder="Notes on this track (kick pattern, unusual parts, tempo changes …)"></textarea></div>
+<script>
+"use strict";
+// ---- Data model ------------------------------------------------------------------------------------------
+// <name>.detected.json (machine, regenerated by `tune … detected`): bpm, beat_s, and auto lanes (lists of seconds).
+// <name>.labels.json (yours, written here): overrides on top of the auto lanes, see README.md.
+const TOL = 0.02;            // a removal matches an auto marker within 20 ms
+const LANES = ["kick", "snare"];
+const BASES = { kick: ["reference_kicks", "kick_gated", "kick", "none"], snare: ["snare", "none"] };
+let files = [], cur = null;  // cur: { path, buffer, mono, sr, env: {kick, snare}, detected, labels }
+let undo = [], redo = [];
+let view = { start: 0, dur: 8 };
+let ctx = null, gain = null, src = null, playing = false, playT0 = 0, playOff = 0, pos = 0;
+let saveTimer = null, saving = Promise.resolve();
+
+const $ = id => document.getElementById(id);
+const msg = (t, err) => { const m = $("msg"); m.textContent = t; m.className = err ? "err" : ""; };
+
+function emptyLabels(det) {
+  return {
+    version: 1,
+    audio: null,
+    status: "draft",
+    grid: null,
+    lanes: {
+      kick: { base: det ? "reference_kicks" : "none", add: [], remove: [], complete: false },
+      snare: { base: "none", add: [], remove: [], complete: false },
+    },
+    sections: [],
+    structure: null,
+    notes: "",
+  };
+}
+
+const grid = () => cur?.labels.grid ?? (cur?.detected ? { bpm: cur.detected.bpm, beat_s: cur.detected.beat_s } : null);
+/** A section without kicks: a break, unless you said otherwise, or any section you marked "no kicks". */
+const noKicks = s => s.kicks === undefined ? s.label === "break" : !s.kicks;
+const noKickAt = t => structure().some(s => noKicks(s) && t >= s.start_s && t < s.end_s);
+const near = (list, t, tol) => list.some(x => Math.abs(x - t) <= tol);
+
+/** Auto markers of a lane, each with its state: kept, removed by you, or inside a section without kicks (kick only). */
+function autoMarkers(lane) {
+  const L = cur.labels.lanes[lane];
+  const base = L.base !== "none" && cur.detected ? cur.detected[L.base] ?? [] : [];
+  return base.map(t => ({
+    t,
+    state: near(L.remove, t, TOL) ? "removed" : lane === "kick" && noKickAt(t) ? "break" : "kept",
+  }));
+}
+
+/** What counts as the truth for a lane: kept auto markers plus your additions. */
+function effective(lane) {
+  return autoMarkers(lane).filter(m => m.state === "kept").map(m => m.t)
+    .concat(cur.labels.lanes[lane].add).sort((a, b) => a - b);
+}
+
+function change(fn) {
+  undo.push(JSON.stringify(cur.labels));
+  if (undo.length > 300) undo.shift();
+  redo = [];
+  fn(cur.labels);
+  afterChange();
+}
+function afterChange() {
+  syncControls();
+  draw();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 800);
+  msg("unsaved…");
+}
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!cur) return saving;
+  const c = cur;
+  const body = JSON.stringify(c.labels);
+  saving = saving.then(async () => {
+    try {
+      const r = await fetch("/api/labels?file=" + encodeURIComponent(c.path), { method: "PUT", body });
+      if (!r.ok) throw new Error((await r.json()).error);
+      const f = files.find(f => f.path === c.path);
+      if (f) { f.labels = c.labels.status; fillFileList(); }
+      if (c === cur) msg("saved " + new Date().toLocaleTimeString());
+    } catch (e) { msg("save failed: " + e.message, true); }
+  });
+  return saving;
+}
+
+// ---- Loading ---------------------------------------------------------------------------------------------
+function fillFileList() {
+  const sel = $("file");
+  const badge = s => s === "done" ? "✓ done" : s === "draft" ? "… draft" : s ? "! " + s : "– untagged";
+  sel.innerHTML = files.map(f => `<option value="${encodeURIComponent(f.path)}">${badge(f.labels).padEnd(10, "\u00a0")}  ${f.path}${f.detected ? "" : "  (no auto)"}</option>`).join("");
+  if (cur) sel.value = encodeURIComponent(cur.path);
+}
+
+/** Sample rate from the WAV header (fmt chunk), so decoding doesn't resample and times stay exact. */
+function wavRate(buf) {
+  const v = new DataView(buf);
+  for (let p = 12; p + 8 <= v.byteLength;) {
+    const id = String.fromCharCode(v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2), v.getUint8(p + 3));
+    const len = v.getUint32(p + 4, true);
+    if (id === "fmt ") return v.getUint32(p + 12, true);
+    p += 8 + len + (len & 1);
+  }
+  throw new Error("no fmt chunk");
+}
+
+/** Band envelope in dB, one value per 2 ms, from an offline render through the given filters. */
+async function envelope(buffer, filters, win_s) {
+  const off = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+  const s = off.createBufferSource();
+  s.buffer = buffer;
+  let node = s;
+  for (const [type, hz] of filters) {
+    for (let i = 0; i < 2; i++) {
+      const f = off.createBiquadFilter();
+      f.type = type; f.frequency.value = hz; f.Q.value = 0.707;
+      node.connect(f); node = f;
+    }
+  }
+  node.connect(off.destination);
+  s.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  // 2 ms steps; each value is the energy over the `win_s` before it (long enough not to follow a bass wave).
+  const hop = Math.round(buffer.sampleRate * 0.002), win = Math.round(buffer.sampleRate * win_s);
+  const out = new Float32Array(Math.floor(x.length / hop));
+  const sq = new Float64Array(x.length + 1);
+  for (let i = 0; i < x.length; i++) sq[i + 1] = sq[i] + x[i] * x[i];
+  for (let i = 0; i < out.length; i++) {
+    const b = (i + 1) * hop, a = Math.max(0, b - win);
+    out[i] = 10 * Math.log10((sq[b] - sq[a]) / (b - a) + 1e-12);
+  }
+  const sorted = Float32Array.from(out).sort();
+  const top = sorted[Math.floor(sorted.length * 0.98)];
+  return { db: out, dt: 0.002, top, bottom: top - 45 };
+}
+
+async function load(path) {
+  if (saveTimer) await save();
+  stop();
+  msg("loading " + path + " …");
+  const q = "?file=" + encodeURIComponent(path);
+  const [audio, det, lab] = await Promise.all([
+    fetch("/api/audio" + q).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error("audio " + r.status))),
+    fetch("/api/detected" + q).then(r => r.ok ? r.json() : null),
+    fetch("/api/labels" + q).then(r => r.ok ? r.json() : null),
+  ]);
+  const sr = wavRate(audio);
+  if (!ctx || ctx.sampleRate !== sr) {
+    if (ctx) ctx.close();
+    ctx = new AudioContext({ sampleRate: sr });
+    gain = ctx.createGain();
+    gain.connect(ctx.destination);
+  }
+  const buffer = await ctx.decodeAudioData(audio);
+  const mono = new Float32Array(buffer.length);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < d.length; i++) mono[i] += d[i] / buffer.numberOfChannels;
+  }
+  msg("analysing " + path + " …");
+  const [kick, snare, high] = await Promise.all([
+    envelope(buffer, [["lowpass", 120], ["highpass", 40]], 0.010),
+    envelope(buffer, [["highpass", 800], ["lowpass", 5000]], 0.005),
+    envelope(buffer, [["highpass", 5000]], 0.005),
+  ]);
+  const labels = lab ?? emptyLabels(det);
+  labels.audio = { file: path.split("/").pop(), duration_s: +(buffer.duration.toFixed(3)), sample_rate: sr,
+                   channels: buffer.numberOfChannels };
+  cur = { path, buffer, mono, sr, env: { kick, snare, high }, detected: det, labels };
+  undo = []; redo = [];
+  closePattern();
+  const migrated = migrateBreaks(labels);
+  pos = 0; view = { start: 0, dur: Math.min(8, buffer.duration) };
+  buildPeaks();
+  history.replaceState(null, "", "?file=" + encodeURIComponent(path));
+  fillFileList();
+  syncControls();
+  draw();
+  msg(lab ? "loaded" : det ? "new: starting from the auto annotation" : "new, no auto annotation: tag by hand");
+  if (migrated) { saveTimer = setTimeout(save, 800); msg("loaded; breaks moved into the structure lane"); }
+}
+
+// ---- Kick pattern ----------------------------------------------------------------------------------------
+// A section's kick pattern: one character per eighth note ("x" kick, "." none), 1–8 bars long, repeated from the
+// first bar line of the section to its end. Applying it writes ordinary removes/adds to the kick lane (auto kicks on
+// a pattern step stay, the others are removed, missing ones are added at the nearest attack), so the truth rule
+// stays the same; the pattern itself is kept on the section (kick_pattern) to edit it again.
+const eighth = () => 30 / grid().bpm;
+const patAnchor = s => { const g = grid(), b = barLen(); return g.beat_s + Math.round((s.start_s - g.beat_s) / b) * b; };
+function patternFromKicks(s, bars) {
+  const a = patAnchor(s), e = eighth(), p = Array(bars * 8).fill(".");
+  for (const t of effective("kick")) {
+    const k = Math.round((t - a) / e);
+    if (k >= 0 && k < p.length && Math.abs(t - (a + k * e)) < e / 3 && t < s.end_s) p[k] = "x";
+  }
+  return p.join("");
+}
+/** Kick times of the pattern over the section, each at the nearest detected kick or attack. */
+function patternTimes(s, pat) {
+  const a = patAnchor(s), e = eighth(), out = [];
+  const det = [...(cur.detected?.kick ?? []), ...(cur.detected?.reference_kicks ?? [])];
+  for (let k = 0; a + k * e < s.end_s - e / 2; k++) {
+    const t = a + k * e;
+    if (t < s.start_s - e / 2 || pat[k % pat.length] !== "x") continue;
+    let best = null;
+    for (const x of det) if (Math.abs(x - t) <= 0.04 && (best == null || Math.abs(x - t) < Math.abs(best - t))) best = x;
+    out.push(r4(best ?? snapOnset("kick", t, 0.025, 0.025)));
+  }
+  return out;
+}
+function applyPattern(L, s, pat) {
+  const K = L.lanes.kick, inS = t => t >= s.start_s && t < s.end_s, want = patternTimes(s, pat);
+  const hit = t => want.findIndex(w => Math.abs(w - t) <= 0.04);
+  K.add = K.add.filter(t => !inS(t));
+  if (noKicks(s)) s.kicks = true; // a pattern means kicks here
+  for (const m of autoMarkers("kick")) {
+    if (!inS(m.t)) continue;
+    const i = hit(m.t);
+    if (i >= 0) { want.splice(i, 1); K.remove = K.remove.filter(r => Math.abs(r - m.t) > TOL); }
+    else if (m.state === "kept") K.remove.push(r4(m.t));
+  }
+  K.add.push(...want);
+  K.add.sort((a, b) => a - b);
+  s.kick_pattern = pat;
+}
+let patState = null; // { k, pat }
+function openPattern(e, k) {
+  if (!grid()) return msg("set a beat grid first", true);
+  const s = structure()[k];
+  const bars = s.kick_pattern ? s.kick_pattern.length / 8 : +$("patLen").value;
+  patState = { k, pat: s.kick_pattern ?? patternFromKicks(s, bars) };
+  $("patLen").value = String(bars);
+  $("patTitle").textContent = `Kick pattern: ${s.label} ${s.bars} bars`;
+  $("patApplyAll").textContent = `apply to all "${s.label}" sections`;
+  const p = $("pat");
+  p.style.display = "block";
+  p.style.left = Math.max(4, Math.min(e.clientX, innerWidth - 300)) + "px";
+  drawPattern();
+  p.style.top = Math.max(4, Math.min(e.clientY - p.offsetHeight - 10, innerHeight - p.offsetHeight - 4)) + "px";
+}
+function drawPattern() {
+  const { pat } = patState, g = $("patGrid");
+  g.innerHTML = "";
+  for (let b = 0; b < pat.length / 8; b++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span>bar ${b + 1}</span>`;
+    for (let i = 0; i < 8; i++) {
+      const k = b * 8 + i, c = document.createElement("button");
+      c.className = "step" + (i % 2 ? "" : " beat") + (pat[k] === "x" ? " on" : "") + (i === 4 ? " gap" : "");
+      c.textContent = i % 2 ? "&" : String(i / 2 + 1);
+      c.onclick = () => { patState.pat = pat.slice(0, k) + (pat[k] === "x" ? "." : "x") + pat.slice(k + 1); drawPattern(); };
+      row.appendChild(c);
+    }
+    g.appendChild(row);
+  }
+}
+$("patLen").onchange = () => {
+  if (!patState) return;
+  const n = +$("patLen").value * 8, p = patState.pat;
+  patState.pat = Array.from({ length: n }, (_, i) => p[i % p.length]).join(""); // repeat or cut
+  drawPattern();
+};
+$("patFrom").onclick = () => { patState.pat = patternFromKicks(structure()[patState.k], +$("patLen").value); drawPattern(); };
+$("patClear").onclick = () => { patState.pat = ".".repeat(patState.pat.length); drawPattern(); };
+const closePattern = () => { $("pat").style.display = "none"; patState = null; };
+$("patClose").onclick = closePattern;
+function applyPatternTo(all) {
+  const { k, pat } = patState, label = structure()[k].label;
+  change(L => ownStructure(L, list => {
+    for (const [i, s] of list.entries()) if (i === k || (all && s.label === label)) applyPattern(L, s, pat);
+  }));
+  msg(all ? `pattern applied to all "${label}" sections` : "pattern applied");
+  closePattern();
+}
+$("patApply").onclick = () => applyPatternTo(false);
+$("patApplyAll").onclick = () => applyPatternTo(true);
+$("pat").addEventListener("keydown", e => { if (e.key === "Escape") closePattern(); e.stopPropagation(); });
+
+// ---- Range brush -----------------------------------------------------------------------------------------
+/** Ctrl+drag: remove every marker in [a, b]; with Shift: bring back the auto markers there. */
+function brush(lane, a, b, restore) {
+  change(L => {
+    const X = L.lanes[lane], inR = t => t >= a && t <= b;
+    if (restore) { X.remove = X.remove.filter(t => !inR(t)); return; }
+    X.add = X.add.filter(t => !inR(t));
+    for (const m of autoMarkers(lane)) if (inR(m.t) && m.state === "kept") X.remove.push(r4(m.t));
+  });
+}
+
+// ---- Controls --------------------------------------------------------------------------------------------
+function syncControls() {
+  const L = cur.labels, g = grid();
+  $("status").value = L.status;
+  $("bpm").value = g ? g.bpm : "";
+  $("beat").value = g ? g.beat_s.toFixed(3) : "";
+  for (const lane of LANES) {
+    const sel = $(lane + "Base");
+    const opts = cur.detected ? BASES[lane] : ["none"];
+    sel.innerHTML = opts.map(o => `<option>${o}</option>`).join("");
+    sel.value = L.lanes[lane].base;
+    $(lane + "Done").checked = L.lanes[lane].complete;
+  }
+  const cmp = $("compare"), keep = cmp.value;
+  const lanes = cur.detected ? Object.keys(cur.detected).filter(k => Array.isArray(cur.detected[k])) : [];
+  cmp.innerHTML = ["none", ...lanes].map(o => `<option>${o}</option>`).join("");
+  cmp.value = lanes.includes(keep) ? keep : lanes.includes("kick_gated") ? "kick_gated" : "none";
+  if (document.activeElement !== $("notes")) $("notes").value = L.notes;
+  $("structReset").disabled = !L.structure;
+}
+
+function setGrid(bpm, beat) {
+  if (!(bpm > 0) || !isFinite(beat)) return;
+  change(L => { L.grid = { bpm: +bpm.toFixed(3), beat_s: +beat.toFixed(4) }; });
+}
+$("bpm").onchange = () => setGrid(+$("bpm").value, grid()?.beat_s ?? 0);
+$("beat").onchange = () => setGrid(grid()?.bpm ?? +$("bpm").value, +$("beat").value);
+$("nudgeL").onclick = () => grid() && setGrid(grid().bpm, grid().beat_s - 0.005);
+$("nudgeR").onclick = () => grid() && setGrid(grid().bpm, grid().beat_s + 0.005);
+$("gridReset").onclick = () => change(L => { L.grid = null; });
+$("structReset").onclick = () => change(L => { L.structure = null; });
+
+// ---- Structure editing -----------------------------------------------------------------------------------
+// Your structure replaces the detected one as a whole (labels.structure); null = the detected one.
+const STRUCTURE_LABELS = ["intro", "build", "main", "groove", "break", "outro"];
+const structure = () => cur.labels.structure ?? cur.detected?.structure ?? [];
+const barLen = () => grid() ? 240 / grid().bpm : 2;
+/** Nearest eighth note on the beat grid, or with `bars` (Shift) the nearest bar start (counted from the detected
+ *  section boundaries, which are on downbeats). */
+function snapStruct(t, bars) {
+  const g = grid();
+  if (!g) return t;
+  const step = bars ? barLen() : 30 / g.bpm;
+  const anchor = bars ? cur.detected?.structure?.[1]?.start_s ?? g.beat_s : g.beat_s;
+  return anchor + Math.round((t - anchor) / step) * step;
+}
+/** Your own copy of the structure (from the detected one, or one "main" section over the track), edited by fn. */
+function ownStructure(L, fn) {
+  if (!L.structure) L.structure = JSON.parse(JSON.stringify(cur.detected?.structure ?? []));
+  if (!L.structure.length) L.structure.push({ start_s: 0, end_s: cur.buffer.duration, bars: 0, label: "main" });
+  fn(L.structure);
+  L.structure = L.structure.filter(s => s.end_s - s.start_s > 0.01).sort((a, b) => a.start_s - b.start_s);
+  for (const s of L.structure) {
+    s.start_s = r4(s.start_s); s.end_s = r4(s.end_s);
+    s.bars = Math.max(0, Math.round((s.end_s - s.start_s) / barLen() * 4) / 4);
+    if (s.kicks !== undefined && s.kicks === (s.label !== "break")) delete s.kicks; // same as the label's default
+  }
+}
+const editStructure = fn => change(L => ownStructure(L, fn));
+/** Mark [a, b) as a break: split the sections at a and b (edges within 0.12 s are reused), label what is inside. */
+function breakRange(list, a, b) {
+  for (const at of [a, b]) {
+    const s = list.find(s => at > s.start_s + 0.12 && at < s.end_s - 0.12);
+    if (s) { list.push({ ...s, start_s: at }); s.end_s = at; }
+  }
+  for (const s of list) {
+    if (s.start_s >= a - 0.12 && s.end_s <= b + 0.12) { s.label = "break"; delete s.kicks; }
+  }
+}
+/** Older labels had a separate breaks lane (labels.sections): its breaks become break sections of the structure. */
+function migrateBreaks(L) {
+  const old = (L.sections ?? []).filter(s => s.kind === "break");
+  if (!old.length) return false;
+  ownStructure(L, list => { for (const s of old) breakRange(list, snapStruct(s.start_s, false), snapStruct(s.end_s, false)); });
+  L.sections = L.sections.filter(s => s.kind !== "break");
+  return true;
+}
+/** Index i of the boundary between sections i-1 and i under pixel x, or -1. */
+function boundaryAt(x, W) {
+  const st = structure();
+  for (let i = 1; i < st.length; i++) if (Math.abs(X(st[i].start_s, W) - x) <= 6) return i;
+  return -1;
+}
+function openPicker(e, t) {
+  const st = structure(), k = st.findIndex(s => t >= s.start_s && t < s.end_s);
+  if (k < 0) return;
+  const p = $("pick");
+  const opts = STRUCTURE_LABELS.map(l => [l, (l === st[k].label ? "● " : "   ") + l])
+    .concat([["nokicks", (noKicks(st[k]) ? "☑" : "☐") + " no kicks"], ["pattern", "♪ kick pattern…"], ["split", "✂ split here"]],
+            k > 0 ? [["merge", "⇤ merge into previous"]] : []);
+  p.innerHTML = opts.map(([v, txt]) => `<option value="${v}">${txt}</option>`).join("");
+  p.size = opts.length;
+  p.style.left = Math.min(e.clientX, innerWidth - 200) + "px";
+  p.style.top = Math.min(e.clientY, innerHeight - opts.length * 18 - 10) + "px";
+  p.style.display = "block";
+  p.value = "";
+  p.focus();
+  p.onchange = () => {
+    const v = p.value;
+    p.style.display = "none";
+    if (v === "pattern") return openPattern(e, k);
+    editStructure(list => {
+      const s = list[k];
+      if (STRUCTURE_LABELS.includes(v)) { s.label = v; delete s.kicks; }
+      else if (v === "nokicks") s.kicks = noKicks(s);
+      else if (v === "split") {
+        const at = snapStruct(t, e.shiftKey);
+        if (at > s.start_s + 0.05 && at < s.end_s - 0.05) { list.push({ ...s, start_s: at }); s.end_s = at; }
+      } else if (v === "merge") { list[k - 1].end_s = s.end_s; s.end_s = s.start_s; }
+    });
+  };
+}
+$("pick").onblur = () => { $("pick").style.display = "none"; };
+$("pick").onkeydown = e => { if (e.key === "Escape") $("pick").blur(); e.stopPropagation(); };
+$("status").onchange = () => change(L => { L.status = $("status").value; });
+for (const lane of LANES) {
+  $(lane + "Base").onchange = () => change(L => { L.lanes[lane].base = $(lane + "Base").value; });
+  $(lane + "Done").onchange = () => change(L => { L.lanes[lane].complete = $(lane + "Done").checked; });
+}
+$("notes").oninput = () => { cur.labels.notes = $("notes").value; afterChange(); };
+$("compare").onchange = draw;
+$("vol").oninput = () => gain && (gain.gain.value = +$("vol").value);
+$("file").onchange = () => load(decodeURIComponent($("file").value)).catch(e => msg(e.message, true));
+$("play").onclick = () => toggle();
+
+// ---- Playback and clicks ---------------------------------------------------------------------------------
+let clickTimer = null, scheduledTo = 0, voices = [];
+function now() { return playing ? playOff + (ctx.currentTime - playT0) : pos; }
+function play() {
+  if (!cur || playing) return;
+  ctx.resume();
+  gain.gain.value = +$("vol").value;
+  src = ctx.createBufferSource();
+  src.buffer = cur.buffer;
+  src.connect(gain);
+  playT0 = ctx.currentTime + 0.05;
+  playOff = pos;
+  src.start(playT0, pos);
+  src.onended = () => { if (playing && now() >= cur.buffer.duration - 0.01) { stop(); pos = 0; draw(); } };
+  playing = true;
+  scheduledTo = pos;
+  clickTimer = setInterval(scheduleClicks, 25);
+  scheduleClicks();
+  $("play").textContent = "❚❚ Pause";
+  requestAnimationFrame(tick);
+}
+function stop() {
+  if (!playing) return;
+  pos = now();
+  playing = false;
+  try { src.stop(); } catch {}
+  clearInterval(clickTimer);
+  for (const v of voices) try { v.stop(); } catch {}
+  voices = [];
+  $("play").textContent = "▶ Play";
+}
+const toggle = () => playing ? stop() : play();
+function seek(t) {
+  const was = playing;
+  stop();
+  pos = Math.max(0, Math.min(cur.buffer.duration, t));
+  if (was) play(); else draw();
+}
+function beep(at, hz, amp) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = hz;
+  g.gain.setValueAtTime(amp, at);
+  g.gain.exponentialRampToValueAtTime(0.001, at + 0.03);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(at); o.stop(at + 0.035);
+  voices.push(o);
+  o.onended = () => { voices = voices.filter(v => v !== o); };
+}
+function scheduleClicks() {
+  const until = now() + 0.15;
+  const toCtx = t => playT0 + (t - playOff);
+  const lanes = [["kick", "clickKick", 1500, 0.3], ["snare", "clickSnare", 3000, 0.2]];
+  for (const [lane, box, hz, amp] of lanes) {
+    if (!$(box).checked) continue;
+    for (const t of effective(lane)) if (t >= scheduledTo && t < until) beep(Math.max(ctx.currentTime, toCtx(t)), hz, amp);
+  }
+  scheduledTo = until;
+}
+function tick() {
+  if (!playing) return;
+  const t = now();
+  if (t > view.start + view.dur * 0.85 || t < view.start) view.start = Math.max(0, t - view.dur * 0.15);
+  draw();
+  requestAnimationFrame(tick);
+}
+
+// ---- Drawing ---------------------------------------------------------------------------------------------
+const main = $("main"), over = $("overview");
+let peaks = null;
+// Rows of the main canvas (CSS px): waveform, kick lane, snare lane, structure lane.
+const ROWS = { wave: [0, 110], kick: [110, 245], snare: [245, 360], structure: [360, 410] };
+const rowAt = y => Object.keys(ROWS).find(k => y >= ROWS[k][0] && y < ROWS[k][1]);
+
+function buildPeaks() {
+  const n = 3000, per = Math.ceil(cur.mono.length / n);
+  peaks = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let m = 0;
+    for (let k = i * per, e = Math.min(cur.mono.length, k + per); k < e; k++) m = Math.max(m, Math.abs(cur.mono[k]));
+    peaks[i] = m;
+  }
+}
+function fit(c) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) {
+    c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  }
+  const g = c.getContext("2d");
+  g.setTransform(d, 0, 0, d, 0, 0);
+  return [g, r.width, r.height];
+}
+// Structure labels (from detected.json) and their colours.
+const SECTION_COLOURS = { intro: "#3f6fb5", build: "#e0a030", main: "#d83a3a", groove: "#8e5bd0", break: "#2fa58a", outro: "#50607a" };
+/** Waveform colour at [t0, t1): bass red, mids green, highs blue (each band against its own loud level), like RGB
+ *  waveforms in DJ software. */
+function bandColour(t0, t1) {
+  const lvl = e => {
+    const a = Math.max(0, Math.floor(t0 / e.dt)), b = Math.min(e.db.length, Math.max(a + 1, Math.ceil(t1 / e.dt)));
+    let m = -Infinity;
+    for (let i = a; i < b; i++) m = Math.max(m, e.db[i]);
+    return Math.max(0, Math.min(1, Math.pow(10, (m - e.top) / 20)));
+  };
+  const r = lvl(cur.env.kick), g = lvl(cur.env.snare), b = lvl(cur.env.high);
+  const k = 255 / Math.max(r, g, b, 0.2);
+  return `rgb(${Math.round(r * k * 0.95 + 30)},${Math.round(g * k * 0.8 + 30)},${Math.round(b * k + 30)})`;
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const X = (t, W) => (t - view.start) / view.dur * W;
+const T = (x, W) => view.start + x / W * view.dur;
+
+function draw() {
+  if (!cur) return;
+  drawOverview();
+  const [g, W, H] = fit(main);
+  g.clearRect(0, 0, W, H);
+  const t0 = view.start, t1 = view.start + view.dur;
+  // Sections without kicks: tinted behind everything.
+  for (const s of structure()) {
+    const a = X(s.start_s, W), b = X(s.end_s, W);
+    if (b < 0 || a > W || !noKicks(s)) continue;
+    g.fillStyle = "rgba(194,24,91,0.13)";
+    g.fillRect(a, 0, b - a, ROWS.structure[0]);
+  }
+  // Beat grid: bar lines stronger, beat numbers in the waveform row.
+  const gr = grid();
+  if (gr) {
+    const p = 60 / gr.bpm;
+    let k = Math.ceil((t0 - gr.beat_s) / p);
+    for (let t = gr.beat_s + k * p; t <= t1; t += p, k++) {
+      const x = X(t, W), bar = ((k % 4) + 4) % 4 === 0;
+      g.strokeStyle = bar ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.10)";
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ROWS.structure[0]); g.stroke();
+      if (bar && view.dur < 40) {
+        g.fillStyle = css("--dim"); g.font = "10px system-ui";
+        g.fillText(String(Math.floor(k / 4) + 1), x + 3, 11);
+      }
+    }
+  }
+  // Waveform.
+  const [wy0, wy1] = ROWS.wave, mid = (wy0 + wy1) / 2, amp = (wy1 - wy0) / 2 - 4;
+  const spp = view.dur * cur.sr / W;
+  for (let x = 0; x < W; x++) {
+    const a = Math.max(0, Math.floor((t0 + x / W * view.dur) * cur.sr)), b = Math.min(cur.mono.length, a + Math.max(1, Math.ceil(spp)));
+    let lo = 0, hi = 0;
+    const step = Math.max(1, Math.floor((b - a) / 200));
+    for (let i = a; i < b; i += step) { const v = cur.mono[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    g.fillStyle = bandColour(T(x, W), T(x + 1, W));
+    g.fillRect(x, mid - hi * amp, 1, Math.max(1, (hi - lo) * amp));
+  }
+  // Structure: yours, or the detected one.
+  const [sy0, sy1] = ROWS.structure;
+  for (const s of structure()) {
+    const a = X(s.start_s, W), b = X(s.end_s, W);
+    if (b < 0 || a > W) continue;
+    g.fillStyle = SECTION_COLOURS[s.label] ?? "#666";
+    g.fillRect(a + 1, sy0 + 6, b - a - 2, sy1 - sy0 - 12);
+    if (noKicks(s)) { g.fillStyle = css("--break"); g.fillRect(a + 1, sy1 - 12, b - a - 2, 6); }
+    g.fillStyle = "#fff"; g.font = "11px system-ui";
+    g.fillText(`${s.label} ${s.bars}${noKicks(s) && s.label !== "break" ? " · no kicks" : ""}`, Math.max(a, 0) + 5, sy0 + 24);
+  }
+  // Lanes.
+  laneDraw(g, W, "kick", css("--kick"), css("--kickadd"));
+  laneDraw(g, W, "snare", css("--snare"), css("--snareadd"));
+  // Row separators and labels.
+  g.strokeStyle = css("--line");
+  g.fillStyle = css("--dim"); g.font = "11px system-ui";
+  for (const [name, [a]] of Object.entries(ROWS)) {
+    g.beginPath(); g.moveTo(0, a + 0.5); g.lineTo(W, a + 0.5); g.stroke();
+    if (name === "kick" || name === "snare") g.fillText(name + " (" + effective(name).length + ")", 6, a + 13);
+  }
+  // Playhead.
+  const px = X(now(), W);
+  g.strokeStyle = css("--play"); g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke(); g.lineWidth = 1;
+  if (pendingBreak != null) {
+    const a = X(pendingBreak, W);
+    g.fillStyle = "rgba(194,24,91,0.35)"; g.fillRect(Math.min(a, px), ROWS.structure[0] + 6, Math.abs(px - a), ROWS.structure[1] - ROWS.structure[0] - 12);
+  }
+  const tt = now();
+  $("time").textContent = `${Math.floor(tt / 60)}:${(tt % 60).toFixed(3).padStart(6, "0")}`;
+}
+
+function laneDraw(g, W, lane, autoCol, addCol) {
+  const [y0, y1] = ROWS[lane], env = cur.env[lane];
+  const h = y1 - y0 - 18, base = y1 - 4;
+  // Band envelope.
+  g.strokeStyle = "rgba(255,255,255,0.45)";
+  g.beginPath();
+  for (let x = 0; x < W; x++) {
+    const a = Math.floor(T(x, W) / env.dt), b = Math.max(a + 1, Math.floor(T(x + 1, W) / env.dt));
+    let m = -Infinity;
+    for (let i = Math.max(0, a); i < Math.min(env.db.length, b); i++) m = Math.max(m, env.db[i]);
+    const v = Math.max(0, Math.min(1, (m - env.bottom) / (env.top - env.bottom)));
+    x ? g.lineTo(x, base - v * h) : g.moveTo(x, base - v * h);
+  }
+  g.stroke();
+  // Comparison lane from the analyser: small ticks at the top.
+  const cmp = $("compare").value;
+  const same = cmp === cur.labels.lanes[lane].base;
+  if (cmp !== "none" && cur.detected?.[cmp] && !same && cmp.startsWith(lane)) {
+    g.strokeStyle = "rgba(255,255,255,0.6)";
+    for (const t of cur.detected[cmp]) {
+      const x = X(t, W);
+      if (x < -2 || x > W + 2) continue;
+      g.beginPath(); g.moveTo(x, y0 + 16); g.lineTo(x, y0 + 26); g.stroke();
+    }
+  }
+  const my = y0 + 40;
+  for (const m of autoMarkers(lane)) {
+    const x = X(m.t, W);
+    if (x < -6 || x > W + 6) continue;
+    g.strokeStyle = autoCol; g.fillStyle = autoCol;
+    g.globalAlpha = m.state === "kept" ? 1 : 0.45;
+    g.beginPath(); g.moveTo(x, my); g.lineTo(x, base); g.stroke();
+    g.beginPath(); g.arc(x, my, 5, 0, 2 * Math.PI);
+    m.state === "kept" ? g.fill() : g.stroke();
+    if (m.state === "removed") { g.beginPath(); g.moveTo(x - 5, my - 5); g.lineTo(x + 5, my + 5); g.moveTo(x + 5, my - 5); g.lineTo(x - 5, my + 5); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = addCol; g.strokeStyle = addCol;
+  for (const t of cur.labels.lanes[lane].add) {
+    const x = X(t, W);
+    if (x < -6 || x > W + 6) continue;
+    g.beginPath(); g.moveTo(x, my); g.lineTo(x, base); g.stroke();
+    g.beginPath(); g.moveTo(x, my - 7); g.lineTo(x + 6, my); g.lineTo(x, my + 7); g.lineTo(x - 6, my); g.closePath(); g.fill();
+  }
+}
+
+function drawOverview() {
+  const [g, W, H] = fit(over);
+  g.clearRect(0, 0, W, H);
+  const dur = cur.buffer.duration, ox = t => t / dur * W;
+  for (const s of structure()) {
+    if (!noKicks(s)) continue;
+    g.fillStyle = "rgba(194,24,91,0.4)";
+    g.fillRect(ox(s.start_s), 0, ox(s.end_s) - ox(s.start_s), H);
+  }
+  for (let x = 0; x < W; x++) {
+    const v = peaks[Math.floor(x / W * peaks.length)];
+    g.fillStyle = bandColour(x / W * dur, (x + 1) / W * dur);
+    g.fillRect(x, H / 2 - v * (H / 2 - 6), 1, Math.max(1, v * (H - 12)));
+  }
+  for (const s of structure()) {
+    g.fillStyle = SECTION_COLOURS[s.label] ?? "#666";
+    g.fillRect(ox(s.start_s), 0, ox(s.end_s) - ox(s.start_s) - 1, 5);
+  }
+  g.fillStyle = css("--kick");
+  for (const t of effective("kick")) g.fillRect(ox(t), H - 4, 1, 4);
+  g.strokeStyle = "#fff";
+  g.strokeRect(ox(view.start) + 0.5, 0.5, Math.max(2, ox(view.dur)) - 1, H - 1);
+  g.fillStyle = css("--play");
+  g.fillRect(ox(now()), 0, 1.5, H);
+}
+
+// ---- Editing ---------------------------------------------------------------------------------------------
+/** Steepest rise of a lane's band envelope in [t - before, t + after]: where the attack is. */
+function snapOnset(lane, t, before = 0.06, after = 0.06) {
+  const env = cur.env[lane], d = env.db;
+  const a = Math.max(3, Math.floor((t - before) / env.dt)), b = Math.min(d.length - 3, Math.ceil((t + after) / env.dt));
+  let best = -Infinity, at = t;
+  for (let i = a; i <= b; i++) {
+    const r = d[i + 2] - d[i - 3];
+    if (r > best) { best = r; at = i * env.dt; }
+  }
+  return at;
+}
+function snapped(lane, t, mode, before, after) {
+  if (mode === "onset") return snapOnset(lane, t, before, after);
+  if (mode === "grid" && grid()) { const g = grid(), p = 60 / g.bpm; return g.beat_s + Math.round((t - g.beat_s) / p) * p; }
+  return t;
+}
+const r4 = t => Math.round(t * 1e4) / 1e4;
+
+function laneClick(lane, t, px, W, raw) {
+  const L = cur.labels.lanes[lane];
+  const hitTol = 7 / W * view.dur;
+  const adds = L.add.map((x, i) => ({ x, i })).filter(a => Math.abs(a.x - t) <= hitTol).sort((p, q) => Math.abs(p.x - t) - Math.abs(q.x - t));
+  const autos = autoMarkers(lane).filter(m => m.state !== "break" && Math.abs(m.t - t) <= hitTol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t));
+  if (adds.length) return change(() => L.add.splice(adds[0].i, 1));
+  if (autos.length) {
+    const m = autos[0];
+    return change(() => {
+      if (m.state === "removed") L.remove = L.remove.filter(r => Math.abs(r - m.t) > TOL);
+      else L.remove.push(r4(m.t));
+    });
+  }
+  const at = r4(snapped(lane, t, raw ? "off" : $("snap").value));
+  change(() => { L.add.push(at); L.add.sort((a, b) => a - b); });
+}
+function addAtPlayhead(lane) {
+  // Pressed while listening: the attack is usually just before the key press.
+  const at = r4(snapped(lane, now(), $("snap").value, 0.25, 0.04));
+  const L = cur.labels.lanes[lane];
+  if (near(effective(lane), at, 0.08)) return msg(lane + " already marked there");
+  change(() => { L.add.push(at); L.add.sort((a, b) => a - b); });
+}
+let pendingBreak = null;
+function breakAtPlayhead() {
+  const t = r4(now());
+  if (pendingBreak == null) { pendingBreak = t; msg("break starts at " + t.toFixed(2) + " s; press B again at its end"); draw(); return; }
+  const [a, b] = [Math.min(pendingBreak, t), Math.max(pendingBreak, t)];
+  pendingBreak = null;
+  markBreak(a, b, false);
+}
+/** Break over [a, b), snapped to eighth notes (bars with Shift). */
+function markBreak(a, b, bars) {
+  [a, b] = [snapStruct(Math.max(0, a), bars), snapStruct(Math.min(cur.buffer.duration, b), bars)];
+  if (b - a > 0.05) editStructure(list => breakRange(list, a, b)); else draw();
+}
+
+let drag = null;
+main.addEventListener("mousemove", e => {
+  if (!cur || drag) return;
+  const r = main.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  main.style.cursor = rowAt(y) === "structure" && boundaryAt(x, r.width) > 0 ? "col-resize" : "crosshair";
+});
+main.addEventListener("mousedown", e => {
+  if (!cur) return;
+  const r = main.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, W = r.width;
+  const row = rowAt(y), t = T(x, W);
+  drag = { row, x0: x, t0: t, start0: view.start, moved: false, shift: e.shiftKey, ctrl: e.ctrlKey, W,
+           boundary: row === "structure" ? boundaryAt(x, W) : -1 };
+});
+window.addEventListener("mousemove", e => {
+  if (!drag) return;
+  const r = main.getBoundingClientRect(), x = e.clientX - r.left;
+  if (Math.abs(x - drag.x0) > 3) drag.moved = true;
+  if (!drag.moved) return;
+  if (drag.row === "wave") {
+    view.start = Math.max(0, Math.min(cur.buffer.duration - view.dur, drag.start0 - (x - drag.x0) / drag.W * view.dur));
+    draw();
+  } else if (drag.row === "structure" && drag.boundary > 0) {
+    draw();
+    const [g, W] = fit(main);
+    const bx = X(snapStruct(T(x, W), e.shiftKey), W);
+    g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(bx, 0); g.lineTo(bx, ROWS.structure[0]); g.stroke(); g.lineWidth = 1;
+  } else if (drag.row === "structure") {
+    draw();
+    const [g, W] = fit(main);
+    const a = X(snapStruct(drag.t0, e.shiftKey), W), b = X(snapStruct(T(x, W), e.shiftKey), W);
+    g.fillStyle = "rgba(194,24,91,0.6)";
+    g.fillRect(Math.min(a, b), ROWS.structure[0] + 6, Math.abs(b - a), ROWS.structure[1] - ROWS.structure[0] - 12);
+  } else if ((drag.row === "kick" || drag.row === "snare") && drag.ctrl) {
+    draw();
+    const [g] = fit(main), [y0, y1] = ROWS[drag.row];
+    g.fillStyle = e.shiftKey ? "rgba(120,220,120,0.25)" : "rgba(255,80,80,0.25)";
+    g.fillRect(Math.min(drag.x0, x), y0, Math.abs(x - drag.x0), y1 - y0);
+  }
+});
+window.addEventListener("mouseup", e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  const r = main.getBoundingClientRect(), x = e.clientX - r.left, t = T(x, d.W);
+  if (d.row === "wave") { if (!d.moved) seek(t); return; }
+  if (d.row === "structure") {
+    if (d.boundary > 0 && d.moved) {
+      const i = d.boundary, at = snapStruct(t, e.shiftKey), st = structure();
+      const lo = st[i - 1].start_s + 0.05, hi = st[i].end_s - 0.05;
+      if (at > lo && at < hi) editStructure(list => { list[i - 1].end_s = at; list[i].start_s = at; });
+      else draw();
+    } else if (d.moved) markBreak(Math.min(d.t0, t), Math.max(d.t0, t), e.shiftKey);
+    else openPicker(e, t);
+    return;
+  }
+  if ((d.row === "kick" || d.row === "snare") && d.moved && d.ctrl) brush(d.row, Math.min(d.t0, t), Math.max(d.t0, t), e.shiftKey);
+  else if ((d.row === "kick" || d.row === "snare") && !d.moved) laneClick(d.row, d.t0, d.x0, d.W, d.shift);
+});
+main.addEventListener("wheel", e => {
+  if (!cur) return;
+  e.preventDefault();
+  const r = main.getBoundingClientRect(), x = e.clientX - r.left, W = r.width;
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    view.start = Math.max(0, Math.min(cur.buffer.duration - view.dur, view.start + (e.deltaX || e.deltaY) / W * view.dur));
+  } else {
+    const at = T(x, W), k = Math.exp(e.deltaY * 0.0015);
+    view.dur = Math.max(0.5, Math.min(cur.buffer.duration, view.dur * k));
+    view.start = Math.max(0, Math.min(cur.buffer.duration - view.dur, at - x / W * view.dur));
+  }
+  draw();
+}, { passive: false });
+function zoom(k) {
+  const c = view.start + view.dur / 2;
+  view.dur = Math.max(0.5, Math.min(cur.buffer.duration, view.dur * k));
+  view.start = Math.max(0, Math.min(cur.buffer.duration - view.dur, c - view.dur / 2));
+  draw();
+}
+let overDrag = false;
+const overSeek = e => {
+  const r = over.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * cur.buffer.duration;
+  view.start = Math.max(0, Math.min(cur.buffer.duration - view.dur, t - view.dur / 2));
+  draw();
+};
+over.addEventListener("mousedown", e => { if (cur) { overDrag = true; overSeek(e); } });
+window.addEventListener("mousemove", e => overDrag && overSeek(e));
+window.addEventListener("mouseup", () => { overDrag = false; });
+
+window.addEventListener("keydown", e => {
+  if (!cur || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  const g = grid(), beat = g ? 60 / g.bpm : 0.5;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && (k === "z" || k === "y")) {
+    e.preventDefault();
+    const [from, to] = (k === "y" || e.shiftKey) ? [redo, undo] : [undo, redo];
+    if (!from.length) return;
+    to.push(JSON.stringify(cur.labels));
+    cur.labels = JSON.parse(from.pop());
+    afterChange();
+    return;
+  }
+  if (e.ctrlKey && k === "s") { e.preventDefault(); save(); return; }
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (k === " ") { e.preventDefault(); toggle(); }
+  else if (k === "k") addAtPlayhead("kick");
+  else if (k === "s") addAtPlayhead("snare");
+  else if (k === "b") breakAtPlayhead();
+  else if (k === "arrowleft" || k === "arrowright") {
+    e.preventDefault();
+    const step = (e.shiftKey ? 1 : 4) * beat * (k === "arrowleft" ? -1 : 1);
+    seek(now() + step);
+    if (now() < view.start || now() > view.start + view.dur) { view.start = Math.max(0, now() - view.dur * 0.15); draw(); }
+  }
+  else if (k === "+" || k === "=") zoom(0.7);
+  else if (k === "-") zoom(1 / 0.7);
+  else if (k === "home") seek(0);
+});
+window.addEventListener("resize", draw);
+window.addEventListener("beforeunload", e => { if (saveTimer) { save(); e.preventDefault(); } });
+
+// ---- Start -----------------------------------------------------------------------------------------------
+(async () => {
+  try {
+    const r = await fetch("/api/list").then(r => r.json());
+    files = r.files;
+    document.title = "Stem tagger – " + r.root;
+    if (!files.length) return msg("no WAV files in " + r.root, true);
+    fillFileList();
+    const want = new URLSearchParams(location.search).get("file");
+    const first = files.find(f => f.labels || f.detected) ?? files[0];
+    await load(files.some(f => f.path === want) ? want : first.path);
+  } catch (e) { msg(e.message, true); }
+})();
+</script>
+</body>
+</html>
