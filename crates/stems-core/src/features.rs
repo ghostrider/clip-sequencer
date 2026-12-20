@@ -20,6 +20,19 @@ pub struct OnsetParams {
     /// relative to the strongest other percussive band. Keeps kick and hat transients, which leak into every band,
     /// from firing the snare: a real clap sits within a few dB of a kick hitting with it; leakage is 15–30 dB below.
     pub dominance_db: Option<f32>,
+    /// Whether the beat gate ([`StemAnalyser::set_beat_gate`]) applies to this stem. Default: kick only; snares
+    /// and hats often fall between the beats.
+    pub beat_gated: bool,
+}
+
+/// Where the beats are, in the analyser's own time (seconds from the first sample, like [`StemFrame::time_s`]).
+/// The app derives it from the MIDI clock; mapping clock time to audio time is the app's job.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeatGrid {
+    /// Time of any one beat.
+    pub beat_s: f64,
+    /// Time between beats (60 / BPM for quarter notes; half that to also allow kicks on the eighths).
+    pub period_s: f64,
 }
 
 /// Settings of one stem.
@@ -49,8 +62,22 @@ pub struct FeatureParams {
     pub onset_delta: f32,
     /// A trigger's peak frame must reach within this many dB of the stem's recent peak level (the normaliser's
     /// upper bound). Log-compressed flux reacts to very quiet leakage (a hat in the kick band sits 60–80 dB below
-    /// a kick); this keeps those from firing.
+    /// a kick) and to bass notes in the kick band; this keeps those from firing. 12 dB from five real tracks
+    /// (2026-12-20, `examples/tune`): 18 dB let too many bass notes through. Not a decaying maximum of the band
+    /// energy: when everything starts at once (a drop) the fast path counts the whole frame as percussive, 15 dB
+    /// above the kicks that follow, and a maximum gates those out for seconds.
     pub onset_floor_db: f32,
+    /// Beat gate, off by default (a toggle for the user): while it is on and a [`BeatGrid`] is set, stems with
+    /// [`OnsetParams::beat_gated`] only trigger within `beat_window_ms` of a beat. Bass notes between the beats
+    /// share the kick's band and can't be told apart from kicks by the spectrum alone (five real tracks,
+    /// 2026-12-20); the clock can. Without a grid (no clock) the gate stays open.
+    pub beat_gate: bool,
+    /// Half-width of the window around each beat.
+    pub beat_window_ms: f32,
+    /// Where in the window a trigger's peak frame is expected, after the beat: the detector's own delay (the
+    /// peak frame's time is the end of its STFT window, after the attack). The app adds its audio latency
+    /// to the grid, not here. 15 ms from five real tracks (2026-12-20, `examples/tune`, the `beat` variants).
+    pub beat_offset_ms: f32,
     /// Normaliser: percentiles over this much history, sampled this often.
     pub norm_window_s: f32,
     pub norm_rate_hz: f32,
@@ -73,16 +100,17 @@ pub struct FeatureParams {
 impl Default for FeatureParams {
     fn default() -> Self {
         let settings = |band: StemBand| {
-            let onset = |min_gap_ms, dominance_db| {
+            let onset = |min_gap_ms, dominance_db, beat_gated| {
                 Some(OnsetParams {
                     min_gap_ms,
                     dominance_db,
+                    beat_gated,
                 })
             };
             let (attack_ms, release_ms, onset) = match band.stem {
-                Stem::Kick => (5.0, 80.0, onset(100.0, None)),
-                Stem::Snare => (5.0, 120.0, onset(100.0, Some(-10.0))),
-                Stem::Hats => (5.0, 60.0, onset(50.0, None)),
+                Stem::Kick => (5.0, 80.0, onset(100.0, None, true)),
+                Stem::Snare => (5.0, 120.0, onset(100.0, Some(-10.0), false)),
+                Stem::Hats => (5.0, 60.0, onset(50.0, None, false)),
                 Stem::Bass => (10.0, 300.0, None),
                 Stem::Melodic => (20.0, 400.0, None),
                 Stem::Texture => (20.0, 500.0, None),
@@ -103,7 +131,10 @@ impl Default for FeatureParams {
             onset_window_ms: 500.0,
             onset_k: 1.5,
             onset_delta: 0.05,
-            onset_floor_db: 18.0,
+            onset_floor_db: 12.0,
+            beat_gate: false,
+            beat_window_ms: 40.0,
+            beat_offset_ms: 15.0,
             norm_window_s: 30.0,
             norm_rate_hz: 10.0,
             norm_narrow_s: 10.0,
@@ -156,6 +187,20 @@ impl StemAnalyser {
         self.hpss.lookahead()
     }
 
+    /// Turns the beat gate on or off (see [`FeatureParams::beat_gate`]); takes effect with the next frame.
+    pub fn set_beat_gate(&mut self, on: bool) {
+        self.state.beat.on = on;
+    }
+
+    pub fn beat_gate(&self) -> bool {
+        self.state.beat.on
+    }
+
+    /// Sets or clears the beat grid. `None` (no clock) leaves the gate open even when it is on.
+    pub fn set_beat_grid(&mut self, grid: Option<BeatGrid>) {
+        self.state.beat.grid = grid.filter(|g| g.period_s > 0.0 && g.period_s.is_finite());
+    }
+
     /// Feeds mono samples; calls `on_frame` once per completed hop.
     pub fn push(&mut self, samples: &[f32], mut on_frame: impl FnMut(&StemFrame)) {
         let Self { hpss, state } = self;
@@ -171,6 +216,7 @@ impl StemAnalyser {
 
 struct State {
     onset_floor_db: f32,
+    beat: BeatGate,
     presence_db: f32,
     fft_size: usize,
     hop: usize,
@@ -190,6 +236,7 @@ struct StemState {
     onset: Option<Onset>,
     /// Dominance factor (linear energy ratio) for triggers, see [`OnsetParams::dominance_db`].
     dominance: Option<f32>,
+    beat_gated: bool,
     /// Band energy of this and the previous frame (the onset peak is one frame back).
     energy: f32,
     prev_energy: f32,
@@ -226,6 +273,7 @@ impl State {
                         .as_ref()
                         .and_then(|o| o.dominance_db)
                         .map(db_to_energy),
+                    beat_gated: s.onset.as_ref().is_some_and(|o| o.beat_gated),
                     energy: 0.0,
                     prev_energy: 0.0,
                     // The centred (harmonic) path trails the kick trigger by the HPSS lookahead: hold that much longer.
@@ -246,6 +294,12 @@ impl State {
             .collect();
         Self {
             onset_floor_db: p.onset_floor_db,
+            beat: BeatGate {
+                on: p.beat_gate,
+                grid: None,
+                window_s: p.beat_window_ms as f64 / 1000.0,
+                offset_s: p.beat_offset_ms as f64 / 1000.0,
+            },
             presence_db: p.presence_db,
             fft_size: h.fft_size,
             hop: h.hop,
@@ -301,40 +355,49 @@ impl State {
     }
 
     fn fast(&mut self, index: u64, percussive: &[f32]) {
+        let time_of =
+            |i: u64| (self.fft_size as f64 + i as f64 * self.hop as f64) / self.sample_rate as f64;
+        let time_s = time_of(index);
+        // The beat gate looks at the peak frame, one back.
+        let near_beat = self.beat.open_at(time_of(index.saturating_sub(1)));
+        // Envelopes and band energies of all percussive stems first: the gates below compare them.
         for (i, s) in self.stems.iter_mut().enumerate() {
             if s.component != Component::Percussive {
                 continue;
             }
             self.frame.env_db[i] = s.step(percussive);
+        }
+        // Gates, checked before a peak may fire: a peak that fails them must not start the minimum gap, or a quiet
+        // bass attack just before the beat blocks the kick (measured on real tracks, 2026-12-20).
+        // - Level: the peak frame or the reporting frame (the kick is often still rising at the flux peak) must be
+        //   near the stem's recent peak level.
+        // - Dominance: the peak frame (the previous one) against the other percussive bands.
+        // - Beat (if on, with a grid, for gated stems): the peak frame near a beat.
+        for i in 0..self.stems.len() {
+            if self.stems[i].component != Component::Percussive {
+                continue;
+            }
+            let s = &self.stems[i];
+            let level = energy_to_db(s.prev_energy.max(s.energy));
+            let mut open = level >= s.norm.hi - self.onset_floor_db;
+            if s.beat_gated {
+                open &= near_beat;
+            }
+            if let Some(factor) = s.dominance {
+                let others = self
+                    .stems
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, o)| *j != i && o.component == Component::Percussive)
+                    .map(|(_, o)| o.prev_energy)
+                    .fold(0.0f32, f32::max);
+                open &= s.prev_energy >= others * factor;
+            }
+            let s = &mut self.stems[i];
             self.frame.onset[i] = s
                 .onset
                 .as_mut()
-                .and_then(|o| o.step(&percussive[s.bins.clone()]));
-        }
-        // Level check: the peak frame or the reporting frame (the kick is often still rising at the flux peak) must
-        // be near the stem's recent peaks.
-        for (i, s) in self.stems.iter().enumerate() {
-            let level = energy_to_db(s.prev_energy.max(s.energy));
-            if self.frame.onset[i].is_some() && level < s.norm.hi - self.onset_floor_db {
-                self.frame.onset[i] = None;
-            }
-        }
-        // Dominance check on the peak frame (the previous one) against the other percussive bands.
-        for i in 0..self.stems.len() {
-            let (Some(factor), Some(_)) = (self.stems[i].dominance, self.frame.onset[i]) else {
-                continue;
-            };
-            let own = self.stems[i].prev_energy;
-            let others = self
-                .stems
-                .iter()
-                .enumerate()
-                .filter(|(j, s)| *j != i && s.component == Component::Percussive)
-                .map(|(_, s)| s.prev_energy)
-                .fold(0.0f32, f32::max);
-            if own < others * factor {
-                self.frame.onset[i] = None;
-            }
+                .and_then(|o| o.step(&percussive[s.bins.clone()], open));
         }
         self.map_levels(|c| c == Component::Percussive);
         // A kick trigger starts the hold on stems that duck after kicks.
@@ -349,8 +412,28 @@ impl State {
             }
         }
         self.frame.index = index;
-        self.frame.time_s =
-            (self.fft_size as f64 + index as f64 * self.hop as f64) / self.sample_rate as f64;
+        self.frame.time_s = time_s;
+    }
+}
+
+/// Runtime state of the beat gate.
+struct BeatGate {
+    on: bool,
+    grid: Option<BeatGrid>,
+    window_s: f64,
+    offset_s: f64,
+}
+
+impl BeatGate {
+    /// Whether a trigger whose peak frame ends at `t` may fire: always when the gate is off or there is no grid.
+    fn open_at(&self, t: f64) -> bool {
+        match (self.on, self.grid) {
+            (true, Some(g)) => {
+                let r = (t - self.offset_s - g.beat_s).rem_euclid(g.period_s);
+                r.min(g.period_s - r) <= self.window_s
+            }
+            _ => true,
+        }
     }
 }
 
@@ -419,8 +502,8 @@ impl Onset {
     }
 
     /// `band` = this frame's percussive magnitudes in the stem's band. Returns a velocity when the previous frame
-    /// was a peak above the threshold.
-    fn step(&mut self, band: &[f32]) -> Option<f32> {
+    /// was a peak above the threshold and `open` (the caller's level and dominance gates) holds.
+    fn step(&mut self, band: &[f32], open: bool) -> Option<f32> {
         let mut flux = 0.0;
         for (p, m) in self.prev.iter_mut().zip(band) {
             let c = (1.0 + self.compression * m).ln();
@@ -435,7 +518,11 @@ impl Onset {
         self.since = self.since.saturating_add(1);
         self.peak_max *= self.peak_decay;
         let mut fired = None;
-        if self.f1 > self.f2 && self.f1 >= flux && self.f1 > self.thr1 && self.since > self.min_gap
+        if open
+            && self.f1 > self.f2
+            && self.f1 >= flux
+            && self.f1 > self.thr1
+            && self.since > self.min_gap
         {
             self.peak_max = self.peak_max.max(self.f1);
             fired = Some((self.f1 / self.peak_max).clamp(0.0, 1.0));
@@ -844,6 +931,52 @@ mod tests {
             &hit_times(8, 0.0),
             0.030,
             "kick with claps",
+        );
+    }
+
+    fn analyse_gated(x: &[f32], on: bool, grid: Option<BeatGrid>) -> Vec<StemFrame> {
+        let mut a = StemAnalyser::new(FeatureParams::default()).unwrap();
+        a.set_beat_gate(on);
+        a.set_beat_grid(grid);
+        let mut out = Vec::new();
+        for block in x.chunks(480) {
+            a.push(block, |f| out.push(f.clone()));
+        }
+        out
+    }
+
+    #[test]
+    fn beat_gate_is_optional_and_only_gates_the_kick() {
+        let x = groove_with_claps(8, true, true, true, true);
+        let beat = 60.0 / BPM as f64;
+        let on_grid = BeatGrid {
+            beat_s: 0.3,
+            period_s: beat,
+        };
+        let off_grid = BeatGrid {
+            beat_s: 0.3 + beat / 2.0,
+            period_s: beat,
+        };
+        let kicks = |f: &[StemFrame]| onset_times(f, Stem::Kick);
+        let plain = analyse(&x);
+        assert!(!FeatureParams::default().beat_gate, "off by default");
+        // Off, or on without a clock: same as no gate.
+        assert_eq!(
+            kicks(&analyse_gated(&x, false, Some(off_grid))),
+            kicks(&plain)
+        );
+        assert_eq!(kicks(&analyse_gated(&x, true, None)), kicks(&plain));
+        // On with a grid that matches: the kicks stay.
+        assert_eq!(
+            kicks(&analyse_gated(&x, true, Some(on_grid))),
+            kicks(&plain)
+        );
+        // On with a grid half a beat off: no kick, but the snare (not gated) still fires.
+        let shifted = analyse_gated(&x, true, Some(off_grid));
+        assert_eq!(kicks(&shifted), Vec::<f64>::new());
+        assert_eq!(
+            onset_times(&shifted, Stem::Snare),
+            onset_times(&plain, Stem::Snare)
         );
     }
 

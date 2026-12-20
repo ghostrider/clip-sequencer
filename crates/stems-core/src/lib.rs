@@ -11,7 +11,7 @@ mod features;
 mod hpss;
 mod sorted;
 
-pub use features::{FeatureParams, OnsetParams, StemAnalyser, StemFrame, StemSettings};
+pub use features::{BeatGrid, FeatureParams, OnsetParams, StemAnalyser, StemFrame, StemSettings};
 pub use hpss::{CentredFrame, FastFrame, Hpss, HpssEvent, ParamError};
 
 /// Number of [`Stem`]s.
