@@ -411,7 +411,8 @@ control" (2026-12-19). The UI is open; the tab is a placeholder until the engine
 
 Tasks:
 - [x] Scaffold (2026-12-19): `stems-core` crate (HPSS params, pseudo-stem bands), Stems tab (Ctrl+4) with placeholder.
-- [ ] Test material + offline prototype (Python/librosa): tune FFT size, hop, median lengths, margin, band edges.
+- [x] Test material + offline prototype: replaced (2026-12-20) by tuning in Rust directly, with `examples/analyse_wav`
+      and the plot scripts; test material are Uli's own tracks (next task).
 - [x] `stems-core` HPSS (2026-12-19): streaming STFT (Hann, amplitude-normalised), sliding sorted-window medians,
       dual harmonic estimate (causal fast path for percussive, centred split P/H/R with `lookahead()` = 8 frames),
       soft masks with margin. Tests on synthetic tones and clicks; `examples/throughput` ≈ 37× real time on a
@@ -426,9 +427,28 @@ Tasks:
       sharp attacks firing the kick (8 of 64 in the demo), normaliser start-up, brightness in drum-only parts.
       Then golden files from those clips.
 - [ ] `seq-app`: audio input (`cpal`), lock-free hand-off, analysis thread, OSC output (address map from the design).
-- [ ] Stems tab: input device and level, meters per stem, thresholds, OSC target. Decide the layout first.
+- [ ] Stems tab: input device and level, meters per stem, thresholds, beat-gate toggle, OSC target. Decide the layout first.
+- [x] Beat gate in `stems-core` (2026-12-20): kick triggers only near a beat, off by default (`FeatureParams::beat_gate`, `StemAnalyser::set_beat_gate` / `set_beat_grid`). On five real tracks kick precision 0.42 → 0.95 at the same recall (with the fitted grid standing in for the clock).
+- [ ] Beat gate in the app: grid from the MIDI clock (mapped to audio time, with a latency offset), on/off toggle in the Stems tab.
+- [x] Stem tagger (2026-12-20, dev tool, `tools/stem-tagger`): browser page + local server; tags kicks, snares and breaks as overrides on top of the auto annotation (`tune … detected`). File format in its README.
+- [ ] Track library in the app: import tracks, auto-annotate (stems + tempo + triggers), manual overrides on top (same format as the tagger). Scoring over the library replaces `grid.txt`. Decide scope and place (Stems tab or own view) first.
+- [ ] Waveform sidecar at import (requested by Uli 2026-12-20): 3-band waveform (bass, mids, highs; the tagger's
+      colours), one byte per band per 10 ms (~90 KB for 5 min) plus a coarse overview (~1000 points), in a small
+      binary file `<name>.wave.bin` (header: version, rate, step, bands). Computed in `stems-core` (pure), written by
+      the app. For showing the playing track offline later, with grid, structure and kicks drawn on top.
+- [ ] Track key for matching (requested by Uli 2026-12-20): store title, artist, duration and a hash of the decoded
+      audio per library entry, so a live "track playing" message can be mapped to its entry even when the paths
+      differ between the DJ setup and this machine. Acoustic fingerprint (other encodings of the same track) later.
 - [ ] Live check: latency (loopback + 240 fps video), 3 h soak.
 - [ ] Docs: SPEC section, manual page, changelog.
+
+## M31 — StageLinQ probe (requested by Uli 2026-12-20, after M30)
+Denon decks announce the loaded/playing track, deck, position and tempo over StageLinQ. Nothing is known here yet:
+don't guess message shapes.
+- [ ] Probe with Uli's Denon gear: discovery, services, the state values for track loaded/playing, play position,
+      BPM, deck; write the findings to a notes file (like `resolume-api-notes.md`).
+- [ ] Then decide: track matching against the library (M30 track key), showing the stored waveform with the
+      playhead, replaying the per-track features by position.
 
 ## M14 — In-app update (SPEC §15) — see above, now part of 0.5 with full replacement
 
