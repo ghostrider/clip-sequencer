@@ -9,6 +9,7 @@ pub mod config;
 pub mod desktop;
 pub mod engine;
 pub mod ffgl_install;
+pub mod library;
 pub mod logging;
 pub mod luts;
 pub mod plugin_view;

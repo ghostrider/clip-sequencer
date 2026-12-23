@@ -125,6 +125,13 @@ pub struct Settings {
     /// Recording: clicks are taken as this many ms earlier (positive: they arrive late).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub record_latency_ms: i32,
+    /// Decks tab: the DJ system to follow (default off: nothing is sent on the network).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub deck_source: deck_link::SourceKind,
+}
+
+fn is_off(v: &deck_link::SourceKind) -> bool {
+    *v == deck_link::SourceKind::Off
 }
 
 fn is_zero(v: &i32) -> bool {
@@ -201,6 +208,7 @@ mod tests {
             update_skipped: Some("0.5.1".into()),
             record_quantize: Some(2),
             record_latency_ms: -40,
+            deck_source: deck_link::SourceKind::Tcnet,
         };
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);

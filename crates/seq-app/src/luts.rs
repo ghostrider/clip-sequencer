@@ -438,7 +438,7 @@ fn load_all(dir: &Path) -> Vec<(String, LutDoc)> {
 }
 
 /// Writes `text` to `path` through `<path>.tmp` and a rename; skipped when the file already holds exactly that.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<bool> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<bool> {
     if std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
         return Ok(false);
     }

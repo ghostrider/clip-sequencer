@@ -145,6 +145,8 @@ pub struct App {
     pub clock: Option<std::sync::Arc<ClockControl>>,
     /// In-app update (SPEC §15): the start-up check is started by the runner.
     pub update: std::sync::Arc<crate::update_ctl::UpdateCtl>,
+    /// Decks tab: the DJ deck source (stopped at shutdown, so it leaves the DJ network politely).
+    pub decks: std::sync::Arc<deck_link::DeckHub>,
 }
 
 impl App {
@@ -155,6 +157,8 @@ impl App {
         drop(self.commands);
         let _ = self.engine_task.await;
         let _ = tokio::time::timeout(SAVE_FLUSH_LIMIT, self.saver_task).await;
+        self.decks.stop();
+        tokio::time::sleep(DECKS_GOODBYE).await;
         if let Some(path) = self.runtime_file {
             let _ = std::fs::remove_file(path);
         }
@@ -164,6 +168,8 @@ impl App {
 /// Shutdown budget (M12 Phase C: the whole shutdown within ~2 s).
 const WS_CLOSE_LIMIT: Duration = Duration::from_millis(300);
 const SAVE_FLUSH_LIMIT: Duration = Duration::from_millis(1500);
+/// Time for the deck source's goodbye on the network (StageLinQ exit, TCNet opt-out).
+const DECKS_GOODBYE: Duration = Duration::from_millis(150);
 
 pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     let (aux_tx, aux_rx) = mpsc::unbounded_channel();
@@ -285,6 +291,9 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
         cfg.shell.clone(),
         cfg.quit.clone(),
     );
+    // Decks tab: the source chosen last time (off by default). Its file copies go to the temp folder.
+    let decks = deck_link::DeckHub::new(std::env::temp_dir().join("clip-sequencer-decks"));
+    decks.set_source(crate::settings::Settings::load(&data_dir).deck_source);
     let ui_addr = match cfg.ui {
         Some(std_listener) => {
             std_listener.set_nonblocking(true)?;
@@ -326,6 +335,8 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                     .0,
                 ),
                 update: update.clone(),
+                decks: decks.clone(),
+                library: crate::library::Library::open(&data_dir),
             };
             tokio::spawn(async move {
                 if let Err(e) = crate::server::serve(listener, ctx).await {
@@ -356,6 +367,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
         shutdown: shutdown_tx,
         clock,
         update,
+        decks,
     })
 }
 

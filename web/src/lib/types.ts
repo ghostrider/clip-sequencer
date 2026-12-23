@@ -410,7 +410,147 @@ export type Command =
   | { cmd: 'lut_delete'; name: string }
   | { cmd: 'lut_update'; name: string; grade: Grade; curves: Curves }
   | { cmd: 'lut_clear_base'; name: string }
-  | { cmd: 'lut_apply'; name: string; file_param: number };
+  | { cmd: 'lut_apply'; name: string; file_param: number }
+  | { cmd: 'decks_subscribe' }
+  | { cmd: 'decks_unsubscribe' }
+  | { cmd: 'set_deck_source'; source: DeckSource }
+  | { cmd: 'library_import'; folder: string }
+  | { cmd: 'library_save'; entry: LibraryEntry }
+  | { cmd: 'library_delete'; id: Uuid }
+  | { cmd: 'library_link'; id: Uuid; deck: number }
+  | { cmd: 'library_unlink'; id: Uuid; deck: number }
+  | { cmd: 'library_offset'; deck: number; offset: number };
+
+// ---- Decks tab (deck-link crate) ----
+
+/** The DJ system the Decks tab follows. */
+export type DeckSource = 'off' | 'stagelinq' | 'tcnet';
+
+/** `decks` message: the source, its connection and what is on each deck. */
+export interface DecksView {
+  source: DeckSource;
+  status: { connected: boolean; device?: string; message: string };
+  decks: DeckState[];
+  /** Which library entry each deck plays (keyed by deck number). */
+  matches: Record<string, DeckMatch>;
+}
+
+/** A deck's track is this library entry (SPEC §17). */
+export interface DeckMatch {
+  entry: Uuid;
+  /** How it was found. */
+  by: 'source' | 'file_name' | 'names';
+  /** Entry beat = the deck's beat + this. */
+  beat_offset: number;
+}
+
+// ---- Track library (SPEC §17) ----
+
+export type SectionLabel = 'intro' | 'main' | 'groove' | 'break' | 'build' | 'outro';
+
+export interface LibrarySection {
+  /** Beats of the entry. */
+  start: number;
+  end: number;
+  label: SectionLabel;
+  /** Absent: a break has no kicks, everything else has. */
+  kicks?: boolean;
+  kick_pattern?: string;
+}
+
+export interface LibraryMarker {
+  beat: number;
+  label: string;
+  /** #rrggbb */
+  colour: string;
+}
+
+export type LibrarySource =
+  | { kind: 'file'; path: string; hash?: string | null; beat_offset: number }
+  | { kind: 'engine'; uri: string; beat_offset: number }
+  | { kind: 'tcnet'; media?: string | null; track_id: number; beat_offset: number };
+
+/** `entry.json` as the `library` message sends it (without the kick/snare overrides). */
+export interface LibraryEntry {
+  version: number;
+  id: Uuid;
+  title: string;
+  artist: string;
+  duration_s: number;
+  grid: { bpm: number; beat0_s: number } | null;
+  sources: LibrarySource[];
+  /** null: the detected structure (`detected_sections`). */
+  sections: LibrarySection[] | null;
+  markers: LibraryMarker[];
+  status: 'draft' | 'done';
+  notes: string;
+  detected_sections?: LibrarySection[];
+}
+
+/** `library` message. */
+export interface LibraryView {
+  dir: string;
+  entries: LibraryEntry[];
+}
+
+export interface DeckState {
+  /** 1-based */
+  deck: number;
+  loaded: boolean;
+  playing: boolean;
+  /** Key for /api/decks/track (null: nothing loaded). */
+  trackKey: string | null;
+  title: string;
+  artist: string;
+  lengthS: number;
+  /** Current tempo on the deck (with pitch). */
+  bpm: number;
+}
+
+/** `deck_positions` message (20 times a second while the Decks tab is open). */
+export interface DeckPosition {
+  deck: number;
+  /** Playhead in track time. */
+  seconds: number;
+  bpm: number;
+}
+
+/** `deck_mixer` message (on change, only while the Decks tab is open). Values 0..1; maps are keyed by deck. */
+export interface DeckMixer {
+  /** 0 = fully left, 1 = fully right; absent: not reported. */
+  crossfader?: number;
+  /** Crossfader side per deck (-1 left, 1 right, 0 not on it); empty: not known (the crossfader doesn't count). */
+  sides: Record<string, number>;
+  /** Channel fader per deck (StageLinQ). */
+  faders: Record<string, number>;
+  /** How audible each deck is, as the device works it out (TCNet); empty: not reported. */
+  onAir: Record<string, number>;
+}
+
+/** A whole-track waveform: `points` columns, `bands.length` values per column (0..255, interleaved). */
+export interface Waveform {
+  bands: string[];
+  points: number;
+  secondsPerPoint: number;
+  values: number[];
+  /** Single-band waveforms: a colour value per column (0..255). */
+  tint?: number[];
+}
+
+/** /api/decks/track: what the DJ device knows about a track. */
+export interface TrackInfo {
+  key: string;
+  title: string;
+  artist: string;
+  lengthS: number;
+  /** Analysed tempo (without pitch). */
+  bpm: number;
+  overview: Waveform | null;
+  /** Finer waveform for the zoom view, if the device has one. */
+  detail?: Waveform;
+  /** Beat grid: constant tempo between neighbours; beat numbers as the device counts them. */
+  grid: { markers: { seconds: number; beat: number }[] } | null;
+}
 
 /** In-app update (SPEC §15), `update` message. */
 export interface Release {

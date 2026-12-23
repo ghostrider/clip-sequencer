@@ -57,11 +57,56 @@
     ]
   },
   {
+    "title": "Decks tab",
+    "items": [
+      {
+        "keys": "Wheel / + / −",
+        "what": "Zoom the waveforms"
+      },
+      {
+        "keys": "Drag / Shift+wheel",
+        "what": "Look around in a deck’s waveform (the playhead moves on)"
+      },
+      {
+        "keys": "Click or drag the overview",
+        "what": "Look at that part of the track"
+      },
+      {
+        "keys": "L",
+        "what": "Back to live (all decks)"
+      },
+      {
+        "keys": "Double-click the waveform",
+        "what": "Back to live (this deck)"
+      },
+      {
+        "keys": "I / O",
+        "what": "Tagging: section starts / ends here (playhead, or the view’s centre)"
+      },
+      {
+        "keys": "M",
+        "what": "Tagging: marker here"
+      },
+      {
+        "keys": "1–6",
+        "what": "Tagging: label intro / main / groove / break / build / outro"
+      },
+      {
+        "keys": "Del / Esc",
+        "what": "Tagging: delete / deselect the selected section or marker"
+      },
+      {
+        "keys": "Ctrl+Z / Ctrl+Shift+Z",
+        "what": "Tagging: undo / redo"
+      }
+    ]
+  },
+  {
     "title": "App",
     "items": [
       {
-        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4",
-        "what": "Sequencer / LUTs / Console / Stems tab"
+        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5",
+        "what": "Sequencer / LUTs / Console / Stems / Decks tab"
       },
       {
         "keys": "Ctrl+,",

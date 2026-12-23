@@ -38,6 +38,7 @@
         { label: 'Sequencer', hint: 'Ctrl+1', run: () => app.setTab('sequencer') },
         { label: 'LUTs', hint: 'Ctrl+2', run: () => app.setTab('luts') },
         { label: 'Stems', hint: 'Ctrl+4', run: () => app.setTab('stems') },
+        { label: 'Decks', hint: 'Ctrl+5', run: () => app.setTab('decks') },
         { label: 'Console', hint: 'Ctrl+3', run: () => app.setTab('console') },
         'sep',
         ...([null, 8, 16, 32] as const).map((every) => ({
