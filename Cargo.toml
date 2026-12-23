@@ -4,6 +4,8 @@ members = [
     "crates/seq-core",
     "crates/lut-core",
     "crates/stems-core",
+    "crates/deck-link",
+    "crates/track-lib",
     "crates/clock-in",
     "crates/resolume-client",
     "crates/seq-app",
