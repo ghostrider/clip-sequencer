@@ -23,6 +23,8 @@ struct Item {
     entry: Entry,
     /// The detected structure in beats (from `detected.json`), shown while `entry.sections` is `None`.
     detected: Option<Vec<Section>>,
+    /// Counts the analyses of this run (the Library tab reloads `detected.json` when it changes).
+    detected_rev: u32,
 }
 
 pub struct Library {
@@ -30,7 +32,8 @@ pub struct Library {
     items: Mutex<BTreeMap<Uuid, Item>>,
     changed: watch::Sender<u64>,
     writer: mpsc::UnboundedSender<Write>,
-    /// One import at a time (two at once could both find a track new and add it twice).
+    /// One import or analysis at a time (two imports at once could both find a track new and add it twice;
+    /// analyses are heavy).
     importing: Mutex<()>,
 }
 
@@ -38,6 +41,8 @@ enum Write {
     Entry(Uuid),
     /// Move the entry's folder to `.trash`.
     Trash(Uuid),
+    /// A new `detected.json` (its text) for the entry.
+    Detected(Uuid, String),
     /// Answers when everything before it is written.
     Flush(tokio::sync::oneshot::Sender<()>),
 }
@@ -56,6 +61,8 @@ pub struct EntryView {
     /// The detected structure, when the entry has no sections of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detected_sections: Option<Vec<Section>>,
+    /// Bumped by every analysis in this run.
+    pub detected_rev: u32,
 }
 
 /// Which entry a deck plays (in the `decks` message).
@@ -137,6 +144,7 @@ impl Library {
                         .is_none()
                         .then(|| it.detected.clone())
                         .flatten(),
+                    detected_rev: it.detected_rev,
                     entry,
                 }
             })
@@ -183,8 +191,18 @@ impl Library {
             if !items.contains_key(&id) && items.len() >= MAX_ENTRIES {
                 return Err(LibraryError::Full);
             }
-            let detected = items.remove(&id).and_then(|it| it.detected);
-            items.insert(id, Item { entry, detected });
+            let (detected, detected_rev) = items
+                .remove(&id)
+                .map(|it| (it.detected, it.detected_rev))
+                .unwrap_or_default();
+            items.insert(
+                id,
+                Item {
+                    entry,
+                    detected,
+                    detected_rev,
+                },
+            );
         }
         let _ = self.writer.send(Write::Entry(id));
         self.bump();
@@ -368,12 +386,144 @@ impl Library {
                 Item {
                     entry,
                     detected: Some(detected.sections(grid)),
+                    detected_rev: 0,
                 },
             );
         }
         let _ = self.writer.send(Write::Entry(id));
         self.bump();
         Ok(true)
+    }
+
+    /// The entry's audio file (its first `file` source), if it has one.
+    pub fn audio_path(&self, id: Uuid) -> Option<PathBuf> {
+        self.get(id)?.sources.iter().find_map(|s| match s {
+            Source::File { path, .. } => Some(PathBuf::from(path)),
+            _ => None,
+        })
+    }
+
+    /// Where an entry's `detected.json` is (it may not exist).
+    pub fn detected_path(&self, id: Uuid) -> PathBuf {
+        self.dir.join(id.to_string()).join("detected.json")
+    }
+
+    /// Adds a WAV file as a new entry (names from the file name, no grid until it is analysed). A file whose audio is
+    /// already in the library gives that entry. Blocking (hashes the audio).
+    pub fn add_file(&self, wav: &Path) -> Result<(Uuid, bool), String> {
+        let _one = self.importing.lock().unwrap_or_else(|e| e.into_inner());
+        if !wav
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
+        {
+            return Err("only WAV files can be added".into());
+        }
+        let reader = hound::WavReader::open(wav).map_err(|e| format!("{}: {e}", wav.display()))?;
+        let spec = reader.spec();
+        let duration_s = reader.duration() as f64 / spec.sample_rate as f64;
+        drop(reader);
+        let hash = format!(
+            "sha256:{}",
+            crate::update::sha256_file(wav).map_err(|e| format!("audio: {e}"))?
+        );
+        let known = self.items.lock().unwrap().values().find_map(|it| {
+            it.entry
+                .sources
+                .iter()
+                .any(|s| matches!(s, Source::File { hash: Some(h), .. } if *h == hash))
+                .then_some(it.entry.id)
+        });
+        if let Some(id) = known {
+            return Ok((id, false));
+        }
+        let stem = wav
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (artist, title) = track_lib::names_from_file(&stem);
+        let mut e = Entry::new(Uuid::new_v4());
+        e.title = title;
+        e.artist = artist;
+        e.duration_s = duration_s;
+        e.sources.push(Source::File {
+            path: std::path::absolute(wav)
+                .unwrap_or_else(|_| wav.to_owned())
+                .to_string_lossy()
+                .replace('\\', "/"),
+            hash: Some(hash),
+            beat_offset: 0,
+        });
+        let id = e.id;
+        self.save(e).map_err(|e| e.to_string())?;
+        Ok((id, true))
+    }
+
+    /// Auto annotation (`stems-core::detect`) of an entry's WAV at `bpm` (default: the entry's grid): writes
+    /// `detected.json`. The grid becomes the detected one when the entry has none or `bpm` changes it; sections and
+    /// markers keep their times then (their beats are converted). Blocking (reads and analyses the audio).
+    pub fn analyse(&self, id: Uuid, bpm: Option<f64>) -> Result<String, String> {
+        // One heavy job at a time (imports and analyses).
+        let _one = self.importing.lock().unwrap_or_else(|e| e.into_inner());
+        let wav = self
+            .audio_path(id)
+            .ok_or("the entry has no audio file to analyse")?;
+        let old = self
+            .get(id)
+            .ok_or_else(|| LibraryError::NotFound(id).to_string())?;
+        let bpm = bpm
+            .or(old.grid.map(|g| g.bpm))
+            .ok_or("set the BPM first (the analysis needs the tempo)")?;
+        if !(bpm.is_finite() && (40.0..=250.0).contains(&bpm)) {
+            return Err(format!("BPM {bpm} is out of range (40–250)"));
+        }
+        let (mono, sr) = read_mono(&wav)?;
+        let det =
+            stems_core::detect::detect(&mono, sr, bpm).map_err(|e| format!("analysis: {e}"))?;
+        let text = det.to_json();
+        let parsed: Detected =
+            serde_json::from_str(&text).map_err(|e| format!("detected.json: {e}"))?;
+        let length_s = mono.len() as f64 / sr as f64;
+        drop(mono);
+        let summary = det
+            .structure
+            .iter()
+            .map(|s| format!("{} {}", s.label, s.bars))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        {
+            // Applied to the entry as it is now (the UI may have changed it while the audio was analysed).
+            let mut items = self.items.lock().unwrap();
+            let Some(it) = items.get_mut(&id) else {
+                return Err(LibraryError::NotFound(id).to_string());
+            };
+            let mut e = it.entry.clone();
+            if e.grid.is_none_or(|g| (g.bpm - bpm).abs() > 1e-6) {
+                let new = parsed.grid();
+                if let Some(g) = e.grid {
+                    let conv = |b: f64| new.beat_at(g.time_of(b));
+                    for s in e.sections.iter_mut().flatten() {
+                        s.start = conv(s.start);
+                        s.end = conv(s.end);
+                    }
+                    for m in &mut e.markers {
+                        m.beat = conv(m.beat);
+                    }
+                }
+                e.grid = Some(new);
+            }
+            if e.duration_s <= 0.0 {
+                e.duration_s = length_s;
+            }
+            e.validate().map_err(|e| e.to_string())?;
+            let grid = e.grid.expect("set above");
+            it.entry = e;
+            it.detected = Some(parsed.sections(grid));
+            it.detected_rev += 1;
+        }
+        let _ = self.writer.send(Write::Detected(id, text));
+        let _ = self.writer.send(Write::Entry(id));
+        self.bump();
+        Ok(summary)
     }
 
     /// Waits until every change so far is on disk.
@@ -383,6 +533,28 @@ impl Library {
             let _ = rx.await;
         }
     }
+}
+
+/// A WAV file's samples mixed to mono, and its sample rate.
+fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
+    let mut r = hound::WavReader::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let spec = r.spec();
+    let ch = spec.channels.max(1) as usize;
+    let samples: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1u64 << (spec.bits_per_sample.clamp(1, 32) - 1)) as f32;
+            r.samples::<i32>()
+                .map(|s| s.map(|v| v as f32 * scale))
+                .collect::<Result<_, _>>()
+        }
+    }
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mono = samples
+        .chunks(ch)
+        .map(|c| c.iter().sum::<f32>() / ch as f32)
+        .collect();
+    Ok((mono, spec.sample_rate))
 }
 
 /// The source a deck's track would be in an entry. StageLinQ track keys are the Engine URI. TCNet track IDs are
@@ -455,7 +627,14 @@ fn load_all(dir: &Path) -> BTreeMap<Uuid, Item> {
                 }
             }
         });
-        out.insert(id, Item { entry, detected });
+        out.insert(
+            id,
+            Item {
+                entry,
+                detected,
+                detected_rev: 0,
+            },
+        );
     }
     out
 }
@@ -485,6 +664,17 @@ async fn writer_task(lib: std::sync::Weak<Library>, mut rx: mpsc::UnboundedRecei
                 .await;
                 if let Ok(Err(e)) = r {
                     log::error!("library entry {id}: could not save: {e}");
+                }
+            }
+            Write::Detected(id, text) => {
+                let folder = lib.dir.join(id.to_string());
+                let r = tokio::task::spawn_blocking(move || {
+                    std::fs::create_dir_all(&folder)?;
+                    crate::luts::write_atomic(&folder.join("detected.json"), &text)
+                })
+                .await;
+                if let Ok(Err(e)) = r {
+                    log::error!("library entry {id}: could not save detected.json: {e}");
                 }
             }
             Write::Trash(id) => {
@@ -662,5 +852,90 @@ mod tests {
             lib.link(e.id, &tc),
             Err(LibraryError::NoDeckTrack(1))
         ));
+    }
+    /// 12 s of 60 Hz kick-like bursts at 120 BPM (beat 0 at 0.25 s), 16-bit mono.
+    fn write_kick_wav(path: &Path) {
+        let sr = 22050u32;
+        let mut w = hound::WavWriter::create(
+            path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: sr,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        let mut x = vec![0f32; sr as usize * 12];
+        let mut t = 0.25;
+        while t < 11.5 {
+            let s0 = (t * sr as f64) as usize;
+            for k in 0..(0.06 * sr as f64) as usize {
+                let a = (-(k as f32) / (0.015 * sr as f32)).exp();
+                x[s0 + k] += 0.8 * a * (std::f32::consts::TAU * 60.0 * k as f32 / sr as f32).sin();
+            }
+            t += 0.5;
+        }
+        for v in x {
+            w.write_sample((v * 32000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
+    #[tokio::test]
+    async fn add_file_and_analyse() {
+        let data = tempfile::tempdir().unwrap();
+        let lib = Library::open(data.path());
+        let wav = data.path().join("Five Seven - Move.wav");
+        write_kick_wav(&wav);
+        let (id, new) = lib.add_file(&wav).unwrap();
+        assert!(new);
+        assert_eq!(
+            lib.add_file(&wav).unwrap(),
+            (id, false),
+            "same audio: same entry"
+        );
+        let e = lib.get(id).unwrap();
+        assert_eq!(
+            (e.artist.as_str(), e.title.as_str(), e.grid),
+            ("Five Seven", "Move", None)
+        );
+        assert!((e.duration_s - 12.0).abs() < 0.01);
+        assert!(
+            lib.analyse(id, None).unwrap_err().contains("BPM"),
+            "no grid, no tempo: refused"
+        );
+
+        // A marker at 4.25 s; analysing at 120 BPM sets the grid and keeps the marker's time.
+        let mut e = lib.get(id).unwrap();
+        e.grid = Some(track_lib::Grid {
+            bpm: 60.0,
+            beat0_s: 0.25,
+        });
+        e.markers.push(track_lib::Marker {
+            beat: 4.0,
+            label: "x".into(),
+            colour: "#ffffff".into(),
+        });
+        lib.save(e).unwrap();
+        lib.analyse(id, Some(120.0)).unwrap();
+        let e = lib.get(id).unwrap();
+        let g = e.grid.unwrap();
+        assert_eq!(g.bpm, 120.0);
+        assert!(
+            (g.time_of(e.markers[0].beat) - 4.25).abs() < 1e-9,
+            "marker time kept"
+        );
+        assert!(lib.view().entries[0].detected_sections.is_some());
+        lib.flush().await;
+        let det = std::fs::read_to_string(lib.detected_path(id)).unwrap();
+        assert!(
+            det.starts_with("{\n  \"version\": 1,\n  \"bpm\": 120,"),
+            "{det}"
+        );
+        assert!(lib
+            .audio_path(id)
+            .unwrap()
+            .ends_with("Five Seven - Move.wav"));
     }
 }
