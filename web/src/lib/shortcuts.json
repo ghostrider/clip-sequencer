@@ -102,11 +102,48 @@
     ]
   },
   {
+    "title": "Library tab",
+    "items": [
+      {
+        "keys": "Space",
+        "what": "Play / pause (with kick clicks)"
+      },
+      {
+        "keys": "K / S",
+        "what": "Kick / snare at the playhead"
+      },
+      {
+        "keys": "B",
+        "what": "Break: start, then end at the playhead"
+      },
+      {
+        "keys": "M",
+        "what": "Marker at the playhead"
+      },
+      {
+        "keys": "← / →",
+        "what": "One bar back / on (Shift: one beat)"
+      },
+      {
+        "keys": "+ / −",
+        "what": "Zoom"
+      },
+      {
+        "keys": "Home",
+        "what": "Back to the start"
+      },
+      {
+        "keys": "Ctrl+Z / Ctrl+Y",
+        "what": "Undo / redo"
+      }
+    ]
+  },
+  {
     "title": "App",
     "items": [
       {
-        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5",
-        "what": "Sequencer / LUTs / Console / Stems / Decks tab"
+        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5 / Ctrl+6",
+        "what": "Sequencer / LUTs / Console / Stems / Decks / Library tab"
       },
       {
         "keys": "Ctrl+,",

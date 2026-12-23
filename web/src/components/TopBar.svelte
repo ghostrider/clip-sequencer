@@ -14,6 +14,8 @@
       onclick={() => app.setTab('stems')}>Stems</button>
     <button class="tab" role="tab" aria-selected={app.tab === 'decks'} title="What the DJ decks play: waveform, playhead, beat grid · Ctrl+5"
       onclick={() => app.setTab('decks')}>Decks</button>
+    <button class="tab" role="tab" aria-selected={app.tab === 'library'} title="Track library: sections, markers, kicks and snares per track · Ctrl+6"
+      onclick={() => app.setTab('library')}>Library</button>
     <button class="tab" role="tab" aria-selected={app.tab === 'console'} title="Ctrl+3"
       onclick={() => app.setTab('console')}>
       Console{#if app.newErrors > 0}<span class="error-badge" aria-label="{app.newErrors} new errors">{app.newErrors}</span>{/if}

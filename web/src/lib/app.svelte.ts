@@ -7,8 +7,8 @@ import type {
   Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, When,
 } from './types';
 
-/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console, Ctrl+4 Stems, Ctrl+5 Decks. */
-export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks';
+/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console, Ctrl+4 Stems, Ctrl+5 Decks, Ctrl+6 Library. */
+export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library';
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 

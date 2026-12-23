@@ -419,7 +419,9 @@ export type Command =
   | { cmd: 'library_delete'; id: Uuid }
   | { cmd: 'library_link'; id: Uuid; deck: number }
   | { cmd: 'library_unlink'; id: Uuid; deck: number }
-  | { cmd: 'library_offset'; deck: number; offset: number };
+  | { cmd: 'library_offset'; deck: number; offset: number }
+  | { cmd: 'library_analyse'; id: Uuid; bpm?: number }
+  | { cmd: 'library_add_file'; path: string; bpm?: number };
 
 // ---- Decks tab (deck-link crate) ----
 
@@ -485,6 +487,10 @@ export interface LibraryEntry {
   status: 'draft' | 'done';
   notes: string;
   detected_sections?: LibrarySection[];
+  /** Bumped by every analysis while the app runs (`library` message only). */
+  detected_rev?: number;
+  /** The tagger's kick/snare overrides (seconds of the file); only in `/api/library/entry`, not in `library`. */
+  lanes?: Record<string, unknown>;
 }
 
 /** `library` message. */
