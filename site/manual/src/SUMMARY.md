@@ -22,6 +22,7 @@
 - [Installing the FFGL plugin](ffgl-plugin.md)
 - [Colour LUTs](luts.md)
 - [Themes](themes.md)
+- [Following the DJ decks](dj-decks.md)
 
 # Reference
 

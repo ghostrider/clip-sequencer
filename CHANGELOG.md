@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Decks tab** (Ctrl+5): follows the DJ's players, live: track, waveform, beat grid with bar numbers, playhead,
+  BPM and pitch per deck. Denon players over StageLinQ, Pioneer players through a PRO DJ LINK Bridge (TCNet). Off
+  by default; it only reads from the DJ gear. Zoom, pan through the waveform with **Back to live** (L), bar lines
+  movable by a beat, band toggles, a dark club colour set, and an on-air highlight from the mixer.
+- **Track library** (`<data-dir>/library`): sections and markers per track, imported from the stem tagger or made
+  in the Decks tab. A deck's track is found by its source, its file name or title + artist + length; its sections
+  show under the waveform. **Tag** on a deck: I / O / M mark section start, end and markers at the playhead,
+  1–6 pick the label, drag to adjust, Ctrl+Z to undo. **Auto structure** proposes the sections from the player's
+  waveform.
+
 ## [0.5.0] - 2026-11-27
 
 ### Added

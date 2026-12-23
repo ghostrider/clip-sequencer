@@ -1051,3 +1051,176 @@ user can check by hand any time; an update is installed from the app. The first 
 - **Privacy:** the privacy note, the code signing policy and SECURITY.md say that the app asks GitHub for the latest
   release once at each start (unless turned off) and when the user chooses Check for updates, sends nothing else,
   and downloads only when the user chooses to install.
+
+## 16. Decks tab: what the DJ decks play (M32, decided 2026-12-23)
+
+The **Decks** tab (Ctrl+5) shows what the DJ's players are playing: track, waveform, beat grid and playhead per
+deck, live. It only reads; nothing is ever sent to the DJ gear that changes it. Crate `deck-link` (own tasks,
+nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tcnet-notes.md`.
+
+**Source** (saved as `deck_source` in `settings.json`, default `off`)
+- **Off:** nothing is sent or listened for on the network.
+- **Denon (StageLinQ):** Engine OS players (probed with a Prime GO+). The app announces itself on UDP 51337 as
+  "clip-sequencer deck view", connects to the first player it finds and reads deck state (StateMap), playheads
+  (BeatInfo) and the player's library database and waveform files (FileTransfer, read-only; the database copy goes
+  to a temp folder and is deleted when the source stops).
+- **Pioneer (TCNet):** a PRO DJ LINK Bridge (or ShowKontrol) sending TCNet on the network. The app joins as a
+  listener node named `SEQDECKS` (ports 60000..60002; `TCNET_PORT_BASE` moves them) and asks the master for
+  metadata, beat grid and waveforms per layer.
+- Changing the source stops the old one (it says goodbye on the network) and clears the decks. The app says
+  goodbye at shutdown too.
+
+**Decks**
+- Decks 1 and 2 are always shown; a source with four decks gives a 2×2 grid. An empty deck keeps its place.
+- Per deck: title, artist, play state, time / length, bar.beat, BPM with pitch, a zoom view (12 s each side of
+  the playhead, wheel or +/− to zoom, 1..60 s) and an overview of the whole track (played part darkened, zoom view
+  framed).
+- Beat and bar lines from the device's beat grid; every 16 bars a stronger line with the bar number. **Bars ◀ ▶**
+  moves the bar lines by one beat (remembered per track in this browser). Band toggles (bass, mids, highs) for
+  three-band waveforms. **Bright** or **Club** colours (dark, for the booth; this browser).
+- **Panning:** drag the zoom view, Shift+wheel (or scroll sideways), or click / drag in the overview. The view then
+  stays where it was put and the playhead moves on through it (a dashed line marks the view's centre). **Back to
+  live** (shown while panned), double-click on the view (this deck) or **L** (all decks) follow the playhead again.
+  A new track on the deck returns to live.
+
+**Mixer: on air and crossfader**
+- **On air** (highlighting only): a deck that is playing and audible gets an accent frame and an *ON AIR* badge;
+  a deck known to be silent is dimmed. A small bar per deck shows the level the decision is based on.
+  - TCNet: the time packet's on-air value per layer (0..255), used once any layer reported a value above 0 (a
+    master without a mixer linked may send only zeros).
+  - StageLinQ: the channel fader (`/Mixer/CHnfaderPosition`, channel n = deck n, checked on the GO+), times the
+    crossfader where the deck's side is known; a level below 2 % counts as closed. Crossfader gain: full from the
+    deck's side up to the middle, then down to 0 at the far end.
+  - Nothing known: no highlight.
+- **Crossfader:** shown as a small bar in the header when the device reports it (StageLinQ
+  `/Mixer/CrossfaderPosition`, 0 = left, 1 = right). It counts for on air only where the decks' sides are known
+  (`sides` in `deck_mixer`): the Prime GO+ has them fixed (deck 1 left, deck 2 right). Other Denon setups (a mixer
+  with assign switches) and TCNet (mixer data packet with a DJM; the assign values are not in the spec) stay
+  without it until probed.
+
+**Protocol (§9.6)**
+- `decks` (always, on change): `{source, status: {connected, device?, message}, decks: [DeckState]}`.
+- `deck_positions` (≤ 20 Hz, only after `decks_subscribe`, i.e. while the tab is open): `[{deck, seconds, bpm}]`.
+- `deck_mixer` (on change, ≤ 20 Hz, same condition): `{crossfader?, sides: {deck: -1|0|1}, faders: {deck: 0..1}, onAir: {deck: 0..1}}`.
+- Commands: `decks_subscribe`, `decks_unsubscribe`, `set_deck_source {source: off|stagelinq|tcnet}`.
+- `GET /api/decks/track?key=…`: the device's analysis of a track (`TrackInfo`: waveforms, beat grid, BPM), or 404
+  while the device has none; the hub caches up to 64 tracks and fetches new tracks ahead.
+
+**Tagging (M33, §17)** — **Tag** on a deck opens its tag bar; the keys then go to that deck (one at a time).
+Keys act at the playhead, or at the view's centre while panned, snapped to the nearest beat:
+- **I**: a section starts here with the current label (inside a section: split there, the part from here gets the
+  label; at a section's start: relabel it; in a gap: up to the next section or the track's end).
+- **O**: the section here ends here (in a gap: the section before reaches up to here).
+- **M**: a marker here (label and colour in the tag bar).
+- **1–6**: label intro / main / groove / break / build / outro (for the next section, or the selected one).
+- **Del** deletes the selection, **Esc** clears it, **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y) undo / redo (this
+  browser, per deck, until the track changes).
+Keys other than the layout-free letters and digits are avoided: `[`/`]` need AltGr on German keyboards.
+With the mouse (tag bar open): click a section in the strip (taller while tagging) or a marker to select it; drag a
+section edge (in the strip; two touching sections move together) or a marker, on half beats; sections stay at
+least half a beat long and don't overlap. Every change is saved at once (`library_save` of the whole entry, its
+detected sections become its own on the first edit). A track that has no entry gets one on the first edit: title
+and artist from the deck (an untagged file name split as at import), its length, no grid, no audio; StageLinQ
+tracks with their source and the current bar shift as offset, TCNet tracks without a source (found again by
+names). Kick fixes stay in the Library tab.
+
+**Auto structure** (button in the tag bar): finds the track's sections in the device's overview waveform and
+replaces the entry's sections with them (markers stay; one undo step). It runs only on request. The stem tagger's
+rules on what the player sends (`web/src/lib/autophase.ts`): per entry beat the band levels (3 bands on Denon, 1 on
+Pioneer); "kick" where the bass is within 6 dB of its level in the loudest quarter of the track; novelty at each
+bar (4 bars before against 4 after); cuts at novelty peaks above mean + 0.5 SD; labels main / break / build /
+intro / outro / groove as in the tagger (no snare triggers: "rising" is the mids and highs only). Tracks under
+16 bars get none. Checked against Uli's three hand-tagged tracks (device overviews from the GO+): 14 of 16
+boundaries within ±2 bars, the same label 80 % of the time (builds often come out as breaks). A starting point to
+correct, not a result.
+
+## 17. Track library and annotations (M33, format decided 2026-12-23)
+
+One library of tracks, shared by the **Library** tab (the stem tagger, moved into the app) and the **Decks** tab
+(§16). One entry per track, one set of annotations per entry (annotation layers: later). Pure model and logic in
+`crates/track-lib` (no IO); storage and API in `seq-app`.
+
+**Storage:** `<data-dir>/library/<entry id>/`, one folder per entry:
+- `entry.json`: identity, sources, annotations (written by the app; the user's work).
+- `detected.json`: the automatic annotation (format of the stem tagger's `detected.json`, version 1); regenerated
+  any time, never edited.
+- `waveform.bin`: the 3-band waveform made at import (format: with step 6 of M33).
+The audio stays where it is; the entry stores its path and a hash of its content (a moved file is found again by
+the hash). An entry may have no audio at all (tagged on a DJ player's grid only).
+
+**`entry.json` (version 1)**
+```json
+{
+  "version": 1,
+  "id": "uuid",
+  "title": "…", "artist": "…", "duration_s": 312.4,
+  "grid": { "bpm": 128.0, "beat0_s": 0.231 },
+  "sources": [
+    { "kind": "file", "path": "C:/Music/x.wav", "hash": "sha256:…", "beat_offset": 0 },
+    { "kind": "engine", "uri": "streaming://Beatport%20LINK/Track/29560522", "beat_offset": 0 },
+    { "kind": "tcnet", "media": null, "track_id": 1234, "beat_offset": 0 }
+  ],
+  "sections": [ { "start": 64, "end": 128, "label": "break", "kicks": false, "kick_pattern": null } ],
+  "markers": [ { "beat": 256, "label": "vocal", "colour": "#d0a040" } ],
+  "lanes": { "kick": { "base": "reference_kicks", "add": [], "remove": [], "complete": false } },
+  "status": "draft",
+  "notes": ""
+}
+```
+- **Beats, not seconds:** section bounds and markers are beat numbers of the entry (fractions allowed: 1/8 note =
+  0.5). Beat 0 is a downbeat: bars count from it (bar n starts at beat 4(n−1)); it may lie after the track start,
+  so beats before it are negative.
+- **`grid`:** the entry's own grid, for entries with audio: constant tempo, `beat0_s` = time of beat 0 in the file
+  (the user's grid in the tagger, or the detected one). `null` for an entry without audio: its beats are those of
+  its first device source.
+- **`sources`:** the ways the track is recognised, each with `beat_offset` (entry beat = source beat +
+  `beat_offset`; whole beats). `file` (its beats come from `grid`), `engine` (Denon: the Engine track URI; beats from
+  the device's beat grid), `tcnet` (Pioneer: track ID, only with `media`, see `docs/tcnet-notes.md` point 8; `media`
+  stays `null` until known, and such a source is matched only by a link made by hand). A different mix or edit of
+  the same track is another source with its own offset; sections it leaves out or moves won't line up (shown as
+  they fall, no rearranging yet). The Decks tab's "bars ◀ ▶" changes the deck's source offset once the track is in
+  the library.
+- **`sections`:** `label` one of `intro`, `main`, `groove`, `break`, `build`, `outro` (the tagger's labels, README
+  of the stem tagger); `kicks` as in the tagger (absent: a `break` has no kicks, everything else has); `kick_pattern`
+  only kept to edit it again. `null`: use the detected structure (entries with audio, until the first edit; the
+  first edit copies it, as in the tagger).
+- **`markers`:** a point with a label and a colour (`#rrggbb`).
+- **`lanes`:** the tagger's kick and snare overrides (`base`, `add`, `remove`, `complete`), in **seconds of the
+  file** (they only make sense with that audio). Truth rule as in the tagger.
+- `status`: `draft` or `done`.
+
+**Import of the stem tagger's files:** `<name>.labels.json` + `<name>.detected.json` + `<name>.wav` become an
+entry with a `file` source; structure seconds are converted to beats on the grid (`labels.grid`, else the detected
+`bpm`/`beat_s`; `beat_s` is a downbeat). The original files are not changed.
+
+**Matching a deck's track to an entry** (strongest first; the first hit wins):
+1. A source equal to the deck's key (Engine: `TrackUri` for streams, else `TrackName`, the file's path on the
+   player, e.g. `/media/<volume>/Artist - Title.wav`; TCNet: track ID with its media). Links made by hand ("Link to
+   library entry…") add such a source.
+2. The file name in the Engine key equals the file name of a `file` source (case-insensitive).
+3. Title and artist equal (case and spaces ignored) and the duration within ±1 s. Mix suffixes such as
+   "(Original Mix)" or "(Extended Mix)" are part of the title and are not ignored (decided 2026-12-23). A
+   deck without an artist whose title is a file name (an untagged file on a Denon player: "Artist - Title.wav")
+   loses the extension and is split at the first " - ", as at import.
+Otherwise the deck shows "not in the library" with **Link to library entry…** and **New entry**; tagging in the
+Decks tab creates an entry without audio (§16). TCNet tracks have no source yet (the media is unknown), so they
+match by rule 3 only and can't be linked.
+
+**Storage and protocol (§9.6)**
+- Loaded at start (invalid entries are skipped with a warning); written by one writer task (temp file + rename).
+  Deleting an entry moves its folder to `library/.trash/`; nothing is wiped. At most 5000 entries.
+- `library` (always, on change): `{dir, entries: [entry without lanes, + detected_sections when it has no
+  sections of its own]}`, sorted by artist and title.
+- `decks` (§16) gets `matches: {deck: {entry, by: "source"|"file_name"|"names", beat_offset}}`.
+- Commands: `library_import {folder}` (one at a time, in the background; a notice reports imported / already there
+  / not imported; tracks already in the library by audio hash are skipped), `library_save {entry}`,
+  `library_delete {id}`, `library_link {id, deck}` (adds the deck's source), `library_unlink {id, deck}` (removes
+  that source again; the deck then matches by rules 2–3 or not at all), `library_offset {deck, offset}`
+  (the matched entry's source offset for that deck; a match by file name or names gets the deck's source added,
+  so it is remembered). `library_save` from the UI keeps the stored `lanes` when the entry comes without them
+  (the `library` message leaves them out).
+- Decks tab: per deck the matched entry's sections as a strip under the waveform (zoom view and overview, label
+  colours as in the tagger) and its markers as lines; the note row says "Library: <artist – title>" with
+  **Unlink**, or "not in the library" with **Link…** (search by title and artist, prefilled with the title; a
+  folder field to import tagger files). Linking also stores the deck's current bar shift as the offset; later
+  **bars ◀ ▶** changes the offset of the matched entry instead of the deck's local shift.

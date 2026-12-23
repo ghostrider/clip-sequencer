@@ -49,14 +49,14 @@ Done when: every [verify] item is answered in `resolume-api-notes.md`, and SPEC.
       OSC sender.
 - [x] Integration test: app + mock — composition loads, a trigger produces a confirmed `connected`.
 
-## M6 — Engine wiring (headless)  ✓ done 2026-10-25 (visual check pending)
+## M6 — Engine wiring (headless)  ✓ done 2026-10-25 (checked by Uli 2026-12-23)
 - [x] Engine task: clock + WS + commands → scheduler → OSC; state broadcast.
 - [x] SEQ layer binding (§ clips start/stop sequences), deck-switch-on-start flow with timeout,
       deck change stops sequences, manual-override detection, trigger confirmation.
 - [x] Temporary CLI commands to start/stop a sequence from a file, for testing against real Resolume.
-- [ ] Manual test with Uli in Resolume: a 2-lane sequence plays in time with the clock.
+- [x] Manual test with Uli in Resolume: a 2-lane sequence plays in time with the clock (Uli, 2026-12-23).
       (Automated live run done 2026-10-25: real Arena 7.28.1 + 128 BPM loopback clock, bar
-      boundaries 1.875 s ± 0.2 ms, all triggers confirmed. Visual check by Uli pending.)
+      boundaries 1.875 s ± 0.2 ms, all triggers confirmed. Visual check by Uli done 2026-12-23.)
 
 ## M7 — UI server + UI skeleton  ✓ done 2026-10-26
 - [x] axum: static files (rust-embed), `/ws` protocol (SPEC §9.6), `/thumbs/...`.
@@ -74,8 +74,8 @@ Done when: every [verify] item is answered in `resolume-api-notes.md`, and SPEC.
 - [x] Disk cache with change detection; cached thumbnails for inactive decks.
 - [x] Sequence mosaic rendering (`image` crate) and "Push thumbnail to Resolume".
 
-## M10 — Hardening  (soak test open, see Release 0.5.0)
-- [ ] Long-run test (2 h with mock, simulated 128 BPM): no drift between tick count and triggers.
+## M10 — Hardening  ✓ done (soak test passed, Uli 2026-12-23)
+- [x] Long-run test (2 h with mock, simulated 128 BPM): no drift between tick count and triggers (Uli, 2026-12-23).
 - [x] Resolume restart, WS drop, MIDI port loss, composition reload — all recover without restart.
       (tests/recovery.rs with the mock; port loss via the injectable clock supervisor.)
 - [x] Release build, Windows run instructions in `README.md` (`scripts/release.ps1`).
@@ -116,7 +116,7 @@ Plan and checkboxes: `docs/M12-desktop-shell.md` (phases A–G). Precedes the op
       not possible on Home, the portable zip was tested from a new folder instead; fresh-machine check
       passed 2026-11-01)
 
-## M13 — Slot lanes (positional sequencing, SPEC §4.5)  ✓ done 2026-11-03 (live check pending)
+## M13 — Slot lanes (positional sequencing, SPEC §4.5)  ✓ done 2026-11-03 (live check passed 2026-12-23)
 - [x] M13a probe (2026-11-03): UI drag/drop and the playing-slot case, `GET /layers/{L}` and
       `/layers/{L}/clips/{C}`. Recorded in `resolume-api-notes.md` §15, SPEC §4.5 adjusted.
 - [x] `seq-core` model: lane `mode`, slot steps with `column`; file format version 3 (after merging main's
@@ -133,11 +133,11 @@ Plan and checkboxes: `docs/M12-desktop-shell.md` (phases A–G). Precedes the op
       column-number overlay (top left) on every clip browser thumbnail.
 - [x] Sequence mosaic, `/plugin/v1/view.txt` and the FFGL view show the current slot contents.
 - [x] Mock-resolume: slot GET route, silent slot swap and media drop; engine tests for both cases.
-- [ ] Live check in Resolume (Uli): swap clips in slots and drop media onto the playing slot while a
+- [x] Live check in Resolume (Uli, passed 2026-12-23): swap clips in slots and drop media onto the playing slot while a
       slot sequence runs; also whether the slot's thumbnail updates after a media drop (Resolume kept
       its `last_update`, notes §15; the UI keys thumbnails by content as well).
 
-## M15 — Themes (SPEC §9.7)  ✓ done 2026-11-18 (Windows check pending)
+## M15 — Themes (SPEC §9.7)  ✓ done 2026-11-18 (Windows check passed 2026-12-23)
 Asked for on 2026-11-18, before M14: a look of its own instead of the typical generated-app look.
 - [x] Direction chosen from a comparison of four looks: Rack (cool slate, cyan accent, square corners,
       condensed labels, no glow) becomes the default; the mockup's tokens and `web/src/tokens.css` updated.
@@ -147,7 +147,7 @@ Asked for on 2026-11-18, before M14: a look of its own instead of the typical ge
 - [x] Colour and font editor; save as new theme, save changes, delete; stored in `settings.json`,
       sent to every UI (`appearance`); validated in the app; integration test.
 - [x] Fonts bundled (OFL 1.1) with their notices in the third-party licences; `§ SEQ` logo in Unbounded.
-- [ ] Windows check: desktop window and splash colours, fonts in WebView2, release zip size.
+- [x] Windows check: desktop window and splash colours, fonts in WebView2, release zip size (Uli, 2026-12-23).
 
 ## M16 — Sync SEQ layer (SPEC §7.6)  ✓ done 2026-11-19
 Asked for on 2026-11-18: a button that creates the SEQ layer if needed and adds a `§` clip (with the FFGL
@@ -185,7 +185,7 @@ Asked for on 2026-11-19: follow Resolume's tempo when no MIDI clock is used. Pro
       Troubleshooting, Glossary, FAQ, Interface, Introduction, Installation, Quick start); README, changelog,
       landing page.
 
-## M18 — LUT editor, applied through Resolume's LUT effect  (built 2026-11-22, live check pending)
+## M18 — LUT editor, applied through Resolume's LUT effect  (built 2026-11-22, live check passed 2026-12-23)
 Asked for on 2026-11-22: build LUTs in the app and apply them in Resolume live. Probed: notes §18. Resolume's
 own **LUT** effect reloads its `.cube` file by itself when the file changes, and its path can be set over the
 WebSocket, so the user chose it over an own FFGL plugin (2026-11-22; the plugin idea is dropped).
@@ -210,7 +210,7 @@ WebSocket, so the user chose it over an own FFGL plugin (2026-11-22; the plugin 
 Tasks:
 - [x] Probe (2026-11-22, notes §18): FFGL effect params at composition, layer and clip level; a 3D texture in an
       FFGL effect works; Resolume's LUT effect: `LUT 3D` path, reload on overwrite and on rename, path set over WS.
-- [ ] Check before relying on them: Resolume with a 33³ `.cube` (probed only 17³), `DOMAIN_MIN/MAX`, and how fast
+- [x] Check before relying on them (Uli, 2026-12-23: works; a reload usually takes under a second): Resolume with a 33³ `.cube` (probed only 17³), `DOMAIN_MIN/MAX`, and how fast
       it reloads during a fast drag (pick the write throttle from it).
 - [x] `lut-core`: params, curves, bake to 33³, `.cube` read/write (1D/3D, domain), tests.
 - [x] App: library storage, throttled atomic `.cube` writes, WS commands, LUT effect discovery (composition,
@@ -445,10 +445,82 @@ Tasks:
 ## M31 — StageLinQ probe (requested by Uli 2026-12-20, after M30)
 Denon decks announce the loaded/playing track, deck, position and tempo over StageLinQ. Nothing is known here yet:
 don't guess message shapes.
-- [ ] Probe with Uli's Denon gear: discovery, services, the state values for track loaded/playing, play position,
-      BPM, deck; write the findings to a notes file (like `resolume-api-notes.md`).
-- [ ] Then decide: track matching against the library (M30 track key), showing the stored waveform with the
-      playhead, replaying the per-track features by position.
+- [x] Probe with Uli's Prime GO+ (2026-12-21): discovery, directory handshake, StateMap, BeatInfo, FileTransfer,
+      Engine library (m.db, overview waveforms, beat grids); findings in `docs/stagelinq-notes.md`. Standalone deck
+      view `tools/deck-view` (Node) behind a `DeckSource` facade; TCNet adapter from the published spec
+      (`docs/tcnet-notes.md`) with a test sender, not yet checked against a real Bridge.
+- [x] Decided (2026-12-23): Decks tab in the app (M32), track library and annotations shared with the tagger (M33).
+
+## M32 — Decks tab (requested by Uli 2026-12-23)
+What the DJ decks play, in the app: track, waveform, beat grid, playhead. Read-only towards the DJ gear.
+- [x] `deck-link` crate (2026-12-23): facade (deck states, positions, track analysis), `DeckHub` (runs the chosen
+      source, caches tracks, fetches new tracks ahead), StageLinQ and TCNet adapters ported from `tools/deck-view`.
+      Own tasks only, nothing on the timing path. Example: `cargo run -p deck-link --example decks -- tcnet`.
+- [x] `seq-app`: source in the settings (`deck_source`, default off: nothing is sent on the network), `decks` and
+      `deck_positions` (20 Hz, only while the tab is open) over `/ws`, `set_deck_source`, `/api/decks/track`;
+      goodbye on the network at shutdown.
+- [x] Decks tab (Ctrl+5): source picker, status, decks 1–2 always (2×2 grid with four), zoom view and overview,
+      bar and 16-bar lines, band toggles, bar shift per track, bright/club waveform colours, legend.
+      Checked in a browser against the TCNet test sender.
+- [x] Live check of the Rust StageLinQ adapter on the GO+ (2026-12-23, `examples/decks.rs`): connected
+      (JP11 5.0.4), deck states, library copy, waveforms (1024 points) and grids, playheads, play/pause.
+- [x] Pan through the waveform (2026-12-23): drag or Shift+wheel in the zoom view, click/drag in the overview; the
+      view stays put and the playhead moves through it; "Back to live" button, double-click (this deck), L (all
+      decks); a new track returns to live. Checked in a browser against the TCNet test sender.
+- [x] On air (highlighting only, 2026-12-23): `Mixer` in the facade (`deck_mixer` over /ws while the tab is open);
+      accent frame + ON AIR badge, level bar per deck. TCNet: on-air byte per layer (used once any layer was > 0);
+      checked against the test sender (`simulate.mjs --mix`). StageLinQ: channel faders `/Mixer/CHnfaderPosition`
+      (paths from the probe; channel n taken as deck n).
+- [x] On air, live on the GO+ (2026-12-23): channel faders and crossfader are pushed while they move; CH1 = deck 1,
+      CH2 = deck 2; crossfader 0 = left, 1 = right (notes: StateMap).
+- [ ] On air, live with TCNet: a real Bridge + DJM (does it fill the on-air byte?).
+- [x] Crossfader position, display (2026-12-23): bar in the header when the device reports it (StageLinQ
+      `/Mixer/CrossfaderPosition`).
+- [x] Crossfader for on air, Prime GO+ (2026-12-23): sides fixed (deck 1 left, deck 2 right, Uli), `sides` in the
+      mixer state; on-air level = fader × crossfader gain.
+- [ ] Crossfader for on air, other systems: Denon setups with assign switches (probe which state values say it;
+      don't guess paths). TCNet: mixer data packet 150 with a DJM linked to the Bridge; the spec gives crossfader at 99,
+      channel n fader at 127 + 24(n−1) and crossfader assign at 138 + 24(n−1), but not the assign values.
+- [x] Docs (2026-12-23): SPEC §16, manual page "Following the DJ decks", network note in Settings, changelog,
+      shortcuts list.
+
+## M33 — Track library and annotations, shared by the tagger and the Decks tab (requested by Uli 2026-12-23)
+One library entry per track, one set of annotations per track (annotation layers/sets that can be switched on and
+off: later). The stem tagger moves into the app; tagging is also possible in the Decks tab while a track plays.
+Replaces the M30 tasks "Track library in the app" and "Track key for matching".
+Decided 2026-12-23 (Uli): format as in SPEC §17, audio referenced where it is (path + hash), tagger as its own
+**Library** tab, tagging in both tabs (Decks: sections and markers live on the device's grid; Library: everything),
+Decks tab first.
+- [x] Format: SPEC §17 (`<data-dir>/library/<id>/entry.json`, `detected.json`, `waveform.bin`; annotations in
+      beats; sources with beat offsets; the tagger's labels kept: intro, main, groove, break, build, outro).
+- [x] `track-lib` crate (2026-12-23, pure): entry model + validation, grid beats ↔ seconds, source offsets, import
+      of the tagger's `labels.json` + `detected.json` (bounds snapped to 1/8 notes), matching (source, file name in
+      the Engine URI, title + artist + duration ±1 s). Dry run on Uli's 5 tracks:
+      `cargo run -p track-lib --example tagger_import -- <folder>`.
+- [x] Storage + API in `seq-app` (2026-12-23, `src/library.rs`, SPEC §17): load/save (writer task, temp file +
+      rename), delete to `.trash`, tagger import (SHA-256 of the audio, one import at a time, in the background),
+      `library` message, `matches` in `decks`, `library_import/save/delete/link/offset`. Checked over /ws on a
+      scratch data folder with Uli's 5 tracks (5 imported, re-import: 5 skipped).
+- [x] Decks tab, read side (2026-12-23): match each deck's track, sections and markers on the zoom view and the
+      overview (device beats + offset), "Link…" / "Unlink" (`library_unlink`), "bars ◀ ▶" changes the source
+      offset of a matched track. Local files: the GO+ sends no `TrackUri`, only `TrackName` (path on the player);
+      that is now the key, so local tracks get their waveform and match by file name (checked on the GO+ with
+      House Call and Chasing Waterfalls from the SD card; Beatport stream linked by hand). `library_save` keeps
+      stored lanes (a UI save had dropped them).
+- [x] Decks tab, tagging (2026-12-23, `web/src/lib/decktag.ts`, SPEC §16): I / O / M at the playhead (or the
+      panned view's centre) on the beat, labels 1–6, select by click, drag edges and markers on half beats, relabel,
+      delete, marker label and colour, undo / redo; a new entry without audio for a track that has none (names,
+      length, source + bar shift). Checked in the browser on the GO+ (scratch library): split, marker, label, drag,
+      undo ×3 / redo, relabel, delete, new entry (matched again by its source); lanes kept in the file.
+- [x] Auto structure (2026-12-23, `web/src/lib/autophase.ts`, button in the tag bar): sections from the device's
+      overview waveform and grid (the tagger's rules on 3 bands). Against the hand tags of 3 tracks: 14/16
+      boundaries within ±2 bars (cuts at any bar; only on 4-bar phrases: 6/16), labels 80 % the same. Checked in
+      the browser on a Beatport track on the GO+ (7 sections, new entry).
+- [ ] Library tab (Ctrl+6): the stem tagger in the app (import, auto-annotate with `stems-core`, waveform sidecar,
+      kick/snare lanes, kick patterns, playback with clicks), linking entries to deck tracks, alignment of other
+      mixes. Decide the layout first.
+- [ ] Later: confirm a match and find the alignment by comparing the device's waveform with ours.
+- [ ] Docs: SPEC section, manual page, changelog.
 
 ## M14 — In-app update (SPEC §15) — see above, now part of 0.5 with full replacement
 
@@ -461,6 +533,6 @@ draft; the live checks of M21 and M25 were.
 - [ ] Housekeeping: M11c and the plugin docs boxes (shipped since 0.2.0; the "⟵ next" markers are already gone); dependency PRs
       (cargo/npm/actions minor bumps; TypeScript 7 only after `npm run check` passes); LUT effects in layer groups
       (optional).
-- [ ] Open checks: M6 (2 lanes in time, live), M10 2 h soak, M13 slot lanes live, M15 Windows look and zip size,
+- [x] Open checks (all passed, Uli 2026-12-23): M6 (2 lanes in time, live), M10 2 h soak, M13 slot lanes live, M15 Windows look and zip size,
       M18 33³ `.cube`, `DOMAIN_MIN/MAX`, reload speed.
 - [ ] Changelog, manual, landing page; `docs/RELEASING.md`.

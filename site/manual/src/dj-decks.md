@@ -1,0 +1,78 @@
+# Following the DJ decks
+
+The **Decks** tab (or **Ctrl+5**) shows what the DJ's players are playing, live: the track on each deck, its
+waveform, the beat grid with bar numbers and where the playhead is. It is meant for the visual operator next to the
+DJ: you see a break or a drop coming before you hear it. The sequencer only reads from the DJ gear; it never changes
+anything on it.
+
+## Choosing the DJ system
+
+Pick the system in the drop-down at the top of the tab. The choice is saved.
+
+- **Off** (the default): the sequencer sends nothing on the network for this tab.
+- **Denon (StageLinQ):** Denon players with Engine OS (for example a Prime GO+), on the same network as this
+  computer. The sequencer finds the player by itself and shows *connected* with the player's name.
+- **Pioneer (TCNet):** Pioneer players need a **PRO DJ LINK Bridge** (or ShowKontrol) that sends TCNet on the
+  network. The sequencer joins as a listener called `SEQDECKS`.
+
+If the status stays at *waiting*, check that the player (or the Bridge) and this computer are on the same network
+and that Windows' firewall lets the sequencer receive on it.
+
+## What a deck shows
+
+- **Title and artist**, ▶ or ❚❚, **time / length**, the **bar** (bar.beat) and the **BPM** with the pitch.
+- The **zoom view**: a few seconds either side of the playhead. Thin lines are beats, brighter lines bars (with the
+  bar number), a thick yellow line every 16 bars. **Wheel** or **+ / −** zooms.
+- The **overview**: the whole track, the part already played darkened, a frame around what the zoom view shows.
+- **Bass / Mids / Highs** hide or show a band of the waveform (Denon). **Colours** explains every colour; the second
+  drop-down switches to **Club colours**, a dark set for the booth.
+- **bars ◀ ▶** moves the bar lines by one beat when the player counts the downbeat in the wrong place. The
+  sequencer remembers it per track in this browser.
+
+## Looking ahead or back
+
+Drag the zoom view sideways, use **Shift+wheel**, or click (or drag) in the overview to look at another part of the
+track. The view stays there while the track plays on: the playhead moves through it, a dashed line marks the
+middle of the view. **Back to live** (top right of the view), a **double-click** on the view, or **L** (all decks)
+follows the playhead again. Loading a new track does too.
+
+## On air
+
+When the player reports the mixer, the deck you can hear gets an accent frame and an **ON AIR** badge; a playing
+deck that is faded out is dimmed. The small bar next to the deck number shows the level this is based on:
+
+- Denon: the channel fader of that deck. On a Prime GO+ the crossfader counts too (deck 1 is always on the left,
+  deck 2 on the right): a deck the crossfader cuts off is not on air.
+- Pioneer: the on-air value the Bridge sends (it needs a DJM mixer linked to the Bridge).
+
+The crossfader is shown in the header when the player reports it. With other Denon setups and with Pioneer it
+doesn't count for *on air* yet: the sequencer doesn't know which deck sits on which side there.
+
+## Sections and markers (track library)
+
+The sequencer keeps a library of tracks with their sections (intro, main, groove, break, build, outro) and markers.
+When a deck plays a track from the library, its sections show as a coloured strip under the waveform and its
+markers as lines; the line under the deck says which library entry it is. A track is found by the file name, by
+title, artist and length, or because you linked it: **Link to library entry…** (Denon) picks the entry by hand,
+**Unlink** undoes it. The **bars ◀ ▶** buttons of a library track move its sections and markers along.
+
+To mark a track while it plays, press **Tag** on its deck. The keys then go to that deck:
+
+| Key | What it does |
+|---|---|
+| **I** | A section starts here, with the chosen label. Inside a section it splits it. |
+| **O** | The section ends here. |
+| **M** | A marker here. Give it a label and a colour in the tag bar. |
+| **1**–**6** | Label: intro, main, groove, break, build, outro (for the next section, or the selected one). |
+| **Del**, **Esc** | Delete the selected section or marker; deselect. |
+| **Ctrl+Z**, **Ctrl+Shift+Z** | Undo, redo. |
+
+"Here" is the playhead, or the middle of the view when you have moved it away from the playhead, rounded to the
+nearest beat. Click a section or marker to select it; drag a section edge (in the strip) or a marker to move it.
+Everything is saved straight away. A track that is not in the library yet gets a new entry the first time you tag
+it.
+
+**Auto structure** in the tag bar proposes the sections from the player's waveform: intro, main parts, breaks,
+builds and outro. It replaces the track's sections (markers stay); **Ctrl+Z** brings the old ones back. The
+player's waveform is coarse, so check the result: the boundaries are usually right within a bar or two, the
+labels less often (a build may come out as a break). Fix them with the keys and the mouse as above.
