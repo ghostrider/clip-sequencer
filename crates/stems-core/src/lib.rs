@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod detect;
 mod features;
 mod hpss;
 mod sorted;
