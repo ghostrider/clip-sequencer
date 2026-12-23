@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   show under the waveform. **Tag** on a deck: I / O / M mark section start, end and markers at the playhead,
   1–6 pick the label, drag to adjust, Ctrl+Z to undo. **Auto structure** proposes the sections from the player's
   waveform.
+- **Library tab** (Ctrl+6): the stem tagger inside the app. Add WAV files, analyse them (beat grid, kicks, snares,
+  structure), fix kicks and snares, mark sections, breaks, kick patterns and markers while listening with clicks.
 
 ## [0.5.0] - 2026-11-27
 

@@ -516,9 +516,14 @@ Decks tab first.
       overview waveform and grid (the tagger's rules on 3 bands). Against the hand tags of 3 tracks: 14/16
       boundaries within ±2 bars (cuts at any bar; only on 4-bar phrases: 6/16), labels 80 % the same. Checked in
       the browser on a Beatport track on the GO+ (7 sections, new entry).
-- [ ] Library tab (Ctrl+6): the stem tagger in the app (import, auto-annotate with `stems-core`, waveform sidecar,
-      kick/snare lanes, kick patterns, playback with clicks), linking entries to deck tracks, alignment of other
-      mixes. Decide the layout first.
+- [x] Library tab (Ctrl+6, 2026-12-23; list left, editor right): the stem tagger ported to Svelte
+      (`LibraryTab.svelte`, `lib/tagger.ts`): waveform, kick/snare lanes, range brush, structure lane, kick
+      pattern editor, markers, playback with clicks, grid, notes, sources. Detection moved from the tune example
+      to `stems_core::detect` (output byte-identical on 5 tracks); `library_add_file`, `library_analyse`,
+      `/api/library/{entry,detected,audio}`. Checked in the browser on scratch data: edits saved with lanes,
+      sections round-trip unchanged, pattern applied, break + undo, playback, analyse (1:45 in a debug build),
+      add + dedup, entry without grid.
+- [ ] Waveform sidecar at import (`waveform.bin`, for decks without an overview) and alignment of other mixes.
 - [ ] Later: confirm a match and find the alignment by comparing the device's waveform with ours.
 - [ ] Docs: SPEC section, manual page, changelog.
 

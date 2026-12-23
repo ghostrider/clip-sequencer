@@ -1218,9 +1218,32 @@ match by rule 3 only and can't be linked.
   that source again; the deck then matches by rules 2–3 or not at all), `library_offset {deck, offset}`
   (the matched entry's source offset for that deck; a match by file name or names gets the deck's source added,
   so it is remembered). `library_save` from the UI keeps the stored `lanes` when the entry comes without them
-  (the `library` message leaves them out).
+  (the `library` message leaves them out). `library_add_file {path, bpm?}`: a WAV file becomes an entry (names
+  from the file name, duration, audio hash; an already known hash is reported, not added again); with `bpm` it is
+  analysed straight away. `library_analyse {id, bpm?}`: runs `stems_core::detect` on the entry's WAV (tempo from
+  `bpm`, else the entry's grid; 40–250), writes `detected.json` (the tagger's format) next to `entry.json`
+  and keeps the entry's sections and markers in time when the grid changes. Both run in the background, one heavy
+  job at a time (import, add, analyse), and report by notice.
+- HTTP for the Library tab: `/api/library/entry?id=` (the whole entry, with `lanes`), `/api/library/detected?id=`
+  (`detected.json`, 404 if not analysed), `/api/library/audio?id=` (the entry's first WAV source; only paths
+  stored in the entry and only `.wav`, else 403). The `library` message has `detected_rev` per entry, bumped
+  by every analysis, so the tab reloads `detected.json`.
 - Decks tab: per deck the matched entry's sections as a strip under the waveform (zoom view and overview, label
   colours as in the tagger) and its markers as lines; the note row says "Library: <artist – title>" with
   **Unlink**, or "not in the library" with **Link…** (search by title and artist, prefilled with the title; a
   folder field to import tagger files). Linking also stores the deck's current bar shift as the offset; later
   **bars ◀ ▶** changes the offset of the matched entry instead of the deck's local shift.
+- Library tab (Ctrl+6, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
+  with audio / seen on a deck; status, source kinds and the section strip per entry; import a tagger folder; add
+  a WAV with an optional BPM), the selected entry on the right. With audio it is the stem tagger moved into the
+  app: band-coloured waveform and overview, kick and snare lanes (auto markers from `detected.json` with your
+  adds and removes, range brush, snap to attack / grid / off), structure lane (drag edges in eighth notes or
+  bars, drag to mark a break, section menu: label, no kicks, kick pattern, split, merge), kick pattern editor
+  (1–8 bars of eighth notes, applied to one section or all with the same label), markers (M, click to edit, drag
+  to move), playback with kick and snare clicks, BPM / first beat with 5 ms nudges, **auto grid**, **auto
+  structure** (back to the detected sections), Analyse, sources (remove = unlink), notes, status. The editor works
+  in seconds of the file as the tagger did and converts sections and markers to beats of the entry's grid when
+  saving (half beats within 0.01, else 1/1000); saves are debounced (0.8 s) and send the whole entry with lanes.
+  A newer version from the library (Decks tab, analysis) is taken over unless there are unsaved edits. Entries
+  without audio show their sections and sources only (tag them in the Decks tab). Keys: Space, K, S, B, M, ← →
+  (Shift: a beat), + −, Home, Ctrl+Z / Ctrl+Y.

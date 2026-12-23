@@ -76,3 +76,30 @@ it.
 builds and outro. It replaces the track's sections (markers stay); **Ctrl+Z** brings the old ones back. The
 player's waveform is coarse, so check the result: the boundaries are usually right within a bar or two, the
 labels less often (a build may come out as a break). Fix them with the keys and the mouse as above.
+
+## The Library tab
+
+**Library** (Ctrl+6) lists every track in the library: search by title or artist, filter by status (draft, done),
+by tracks with audio or tracks seen on a DJ deck. Under the list you import a stem tagger folder or add a single
+WAV file; give its BPM and it is analysed straight away (beat grid, kicks, snares, hats, structure).
+
+Pick a track to edit it on the right. Tracks with a WAV file open in the tagger:
+
+| Where | What you do |
+|---|---|
+| Waveform | click: jump there · drag: scroll · wheel: zoom · click a marker: label, colour, delete · drag a marker: move it |
+| Kick / snare lane | click: add a marker (snapped to the attack) or remove the one under the mouse; click a crossed-out one to bring it back · Shift+click: add without snapping · Ctrl+drag: remove all in a range · Ctrl+Shift+drag: bring the found ones back |
+| Structure lane | drag an edge: move it in eighth notes (Shift: whole bars) · drag inside: mark a break · click a section: label, no kicks, kick pattern, split, merge |
+
+The **kick pattern** of a section is one or more bars of eighth notes: switch the steps on and off and apply it to
+the section or to all sections with the same label. Kicks that fit the pattern stay, the others are removed and
+missing ones are added at the nearest attack. Useful for broken beats, where the analysis misses kicks.
+
+Keys: **Space** play / pause (with kick clicks; snare clicks and the music volume in the toolbar), **K** / **S**
+add a kick / snare at the playhead, **B** start and end a break, **M** marker, **← →** one bar (Shift: one beat),
+**+ −** zoom, **Home** back to the start, **Ctrl+Z** / **Ctrl+Y** undo / redo. Everything is saved as you go.
+
+The toolbar sets the beat grid (BPM and the time of the first beat, nudged by 5 ms; **auto grid** goes back to the
+detected one), what the kick and snare lanes start from, and **auto structure** drops your sections in favour of
+the detected ones. **Analyse** (below the editor) runs the analysis again, for example after correcting the BPM.
+Tracks that were only seen on a DJ deck have no audio here: tag those in the Decks tab.
