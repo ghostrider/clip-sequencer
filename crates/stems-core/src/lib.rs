@@ -11,6 +11,7 @@ pub mod detect;
 mod features;
 mod hpss;
 mod sorted;
+pub mod waveform;
 
 pub use features::{BeatGrid, FeatureParams, OnsetParams, StemAnalyser, StemFrame, StemSettings};
 pub use hpss::{CentredFrame, FastFrame, Hpss, HpssEvent, ParamError};

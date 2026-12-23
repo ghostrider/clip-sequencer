@@ -13,6 +13,7 @@ description = "Pure stem-analysis core: HPSS and per-stem control signals from a
 [dependencies]
 realfft.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 # WAV reading for the analyse_wav example only; the crate itself does no IO.

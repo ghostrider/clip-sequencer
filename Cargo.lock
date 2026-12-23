@@ -4310,6 +4310,7 @@ dependencies = [
  "hound",
  "realfft",
  "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
