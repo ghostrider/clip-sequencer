@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - **Decks tab** (Ctrl+5): follows the DJ's players, live: track, waveform, beat grid with bar numbers, playhead,
@@ -175,7 +177,8 @@ First public release.
 - The data folder is now `%APPDATA%\clip-sequencer`; the old `%APPDATA%\resolume-sequencer` of earlier builds is
   moved there on first start.
 
-[Unreleased]: https://github.com/ghostrider/clip-sequencer/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ghostrider/clip-sequencer/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.3.0
