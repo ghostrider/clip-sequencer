@@ -16,6 +16,11 @@ description = "Resolume clip sequencer: engine, storage, UI server"
 seq-core.workspace = true
 lut-core.workspace = true
 clock-in = { path = "../clock-in" }
+deck-link = { path = "../deck-link" }
+track-lib = { path = "../track-lib" }
+# Library tab (M33): auto-annotation of a track (stems-core::detect) from its WAV.
+stems-core = { path = "../stems-core" }
+hound.workspace = true
 resolume-client = { path = "../resolume-client" }
 serde.workspace = true
 uuid = { workspace = true, features = ["v4"] }

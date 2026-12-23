@@ -3,6 +3,9 @@ resolver = "2"
 members = [
     "crates/seq-core",
     "crates/lut-core",
+    "crates/stems-core",
+    "crates/deck-link",
+    "crates/track-lib",
     "crates/clock-in",
     "crates/resolume-client",
     "crates/seq-app",
@@ -11,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ulrich Staudinger"]
@@ -26,6 +29,9 @@ publish = false
 [workspace.dependencies]
 seq-core = { path = "crates/seq-core" }
 lut-core = { path = "crates/lut-core" }
+stems-core = { path = "crates/stems-core" }
+realfft = "3"
+hound = "3"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"

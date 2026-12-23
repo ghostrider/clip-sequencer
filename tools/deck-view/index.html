@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deck view</title>
+<style>
+  :root { --bg:#16181c; --panel:#1d2025; --line:#2c3138; --text:#d7dbe0; --dim:#8a929c; --play:#ffffff;
+          --low:#e63c32; --mid:#50d25a; --high:#468cff; --ok:#3fb950; --warn:#d29922; }
+  /* Club theme: for a dark booth. Nothing bright: dark blue instead of red, dimmed text, grey playhead. */
+  :root[data-theme=club] { --bg:#040506; --panel:#090b0d; --line:#15191d; --text:#7b828b; --dim:#4b525a; --play:#8d969f;
+          --low:#1e3a96; --mid:#1d6a5c; --high:#553a88; --ok:#3d7a48; --warn:#8a6a1a; --btn:#0f1215; }
+  :root { --btn:#2a2f36; }
+  :root[data-theme=club] .bands button { color:var(--text); }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:8px 12px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:14px; margin:0; font-weight:600; }
+  #status { padding:2px 8px; border-radius:10px; background:#333; color:var(--dim); }
+  #status.on { background:rgba(63,185,80,.15); color:var(--ok); }
+  .help { margin-left:auto; color:var(--dim); }
+  .deck { margin:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  /* An empty deck keeps its size (no jumping layout when tracks change); only the header is dimmed. */
+  .deck.empty .info { opacity:.55; }
+  .info { display:flex; align-items:baseline; gap:12px; padding:8px 10px; }
+  .badge { font-weight:700; color:var(--dim); width:56px; }
+  .state { width:18px; text-align:center; }
+  .title { height:20px; line-height:20px; }
+  .artist { height:17px; line-height:17px; }
+  .title { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .artist { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nums { margin-left:auto; display:flex; gap:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .nums b { font-weight:600; }
+  .nums span { color:var(--dim); }
+  canvas { display:block; width:100%; }
+  canvas.zoom { height:170px; cursor:ew-resize; }
+  canvas.over { height:56px; border-top:1px solid var(--line); cursor:pointer; }
+  .bands { display:flex; gap:4px; }
+  .bands button { font:11px system-ui; padding:2px 8px; border-radius:10px; cursor:pointer; color:#111;
+                  border:1px solid transparent; background:var(--c); }
+  .bands button.off { background:transparent; color:var(--dim); border-color:var(--line); text-decoration:line-through; }
+  #legendBtn { font:12px system-ui; padding:2px 10px; border-radius:10px; cursor:pointer; background:var(--btn);
+               color:var(--text); border:1px solid var(--line); }
+  #legendBtn.on { background:#3a4250; }
+  #settingsBtn { font:12px system-ui; padding:2px 10px; border-radius:10px; cursor:pointer; background:var(--btn);
+                 color:var(--text); border:1px solid var(--line); }
+  #settingsBtn.on, :root[data-theme=club] #legendBtn.on { background:#1b2026; }
+  #settings { display:none; margin:10px 12px 0; padding:10px 12px; background:var(--panel); border:1px solid var(--line);
+              border-radius:6px; gap:8px 18px; align-items:center; flex-wrap:wrap; }
+  #settings.on { display:flex; }
+  #settings h3 { margin:0; font-size:12px; color:var(--dim); font-weight:600; }
+  #settings label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+  #settings .hint { color:var(--dim); font-size:12px; }
+  #legend { display:none; margin:10px 12px 0; padding:10px 12px; background:var(--panel); border:1px solid var(--line);
+            border-radius:6px; gap:6px 28px; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); }
+  #legend.on { display:grid; }
+  #legend h3 { grid-column:1/-1; margin:4px 0 0; font-size:12px; color:var(--dim); font-weight:600; }
+  #legend .item { display:flex; align-items:center; gap:8px; }
+  #legend .sw { width:34px; height:14px; border-radius:3px; flex:none; position:relative; background:#0f1114; }
+  .shift { display:flex; align-items:center; gap:4px; color:var(--dim); font-size:12px; }
+  .shift button { font:12px system-ui; padding:1px 7px; border-radius:4px; cursor:pointer; background:var(--btn);
+                  color:var(--text); border:1px solid var(--line); }
+  .shift b { min-width:22px; text-align:center; color:var(--text); font-weight:600; }
+  .shift b.moved { color:var(--warn); }
+  /* More than two decks: 2x2 grid (1 2 / 3 4), compact so two rows fit on one screen. */
+  #decks.grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:10px 12px; }
+  #decks.grid .deck { margin:0; min-width:0; }
+  #decks.grid .info { gap:8px; }
+  #decks.grid .info > div:nth-child(3) { flex:1 1 0; }
+  #decks.grid canvas.zoom { height:130px; }
+  #decks.grid .bands button { padding:1px 5px; font-size:10px; }
+  #decks.grid .shift .lbl { display:none; }
+  #decks.grid .nums { display:grid; grid-template-columns:auto auto; column-gap:10px; justify-items:end; align-self:center; }
+  #decks.grid .nums > div:first-child { grid-column:1 / -1; }
+  .note { padding:4px 10px 8px; color:var(--dim); font-size:12px; height:28px; line-height:16px; white-space:nowrap; overflow:hidden; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deck view</h1>
+  <span id="status">starting…</span>
+  <button id="legendBtn" title="what the colours and lines mean">Colours</button>
+  <button id="settingsBtn" title="settings">Settings</button>
+  <span class="help">wheel or +/− = zoom · bar lines on every 4th beat (downbeats as the device counts them)</span>
+</header>
+<div id="legend"></div>
+<div id="settings">
+  <h3>Colour theme</h3>
+  <label><input type="radio" name="theme" value="bright"> Bright</label>
+  <label><input type="radio" name="theme" value="club"> Club <span class="hint">(dark, for the booth: no bright colours)</span></label>
+  <span class="hint" style="margin-left:auto">saved in this browser</span>
+</div>
+<main id="decks"></main>
+<script>
+"use strict";
+// ---- State from the server -----------------------------------------------------------------------------------
+// deck: DeckState from the server; pos: last DeckPosition + when it arrived here; track: TrackInfo (or null).
+const decks = new Map();
+let zoomS = 12; // seconds shown left and right of the playhead
+const $ = id => document.getElementById(id);
+
+const ev = new EventSource("/events");
+ev.addEventListener("status", e => {
+  const s = JSON.parse(e.data), el = $("status");
+  el.textContent = s.connected ? "connected: " + s.device : s.message;
+  el.className = s.connected ? "on" : "";
+});
+ev.addEventListener("deck", e => {
+  const d = JSON.parse(e.data);
+  const D = deckView(d.deck);
+  const changed = D.state?.trackKey !== d.trackKey;
+  D.state = d;
+  if (changed) {
+    D.track = null; D.overImg = null; D.note.textContent = "";
+    D.shift = d.trackKey ? JSON.parse(localStorage.getItem("deckview.shift") || "{}")[d.trackKey] ?? 0 : 0;
+    loadTrack(D);
+  }
+  renderInfo(D);
+});
+ev.addEventListener("positions", e => {
+  const now = performance.now();
+  for (const p of JSON.parse(e.data)) {
+    const D = decks.get(p.deck);
+    if (!D) continue;
+    // Steer the running estimate towards each update instead of jumping to it (updates jitter by tens of ms);
+    // big differences (seek, scratch, stop) are taken at once.
+    const est = D.pos ? position(D, now) : null, err = est == null ? Infinity : p.seconds - est;
+    const seconds = Math.abs(err) > 0.25 || !D.state?.playing ? p.seconds : est + err * 0.2;
+    D.pos = { ...p, seconds, recv: now };
+  }
+});
+
+async function loadTrack(D) {
+  const key = D.state?.trackKey;
+  if (!key) return;
+  D.note.textContent = "loading waveform and beat grid…";
+  const r = await fetch("/api/track?key=" + encodeURIComponent(key));
+  if (D.state?.trackKey !== key) return;
+  if (!r.ok) {
+    D.note.textContent = "not in the device's library yet; trying again…";
+    setTimeout(() => D.state?.trackKey === key && loadTrack(D), 5000);
+    return;
+  }
+  D.track = await r.json();
+  // Not analysed yet (no waveform or grid): ask again until it is.
+  if (!D.track.overview || !D.track.grid) setTimeout(() => D.state?.trackKey === key && loadTrack(D), 6000);
+  D.overImg = null;
+  const t = D.track;
+  // Band toggles only for three-band waveforms (StageLinQ); a single-band waveform (TCNet) has nothing to toggle.
+  D.q(".bands").style.visibility = (t.overview?.bands.length ?? 3) >= 3 ? "" : "hidden";
+  D.note.textContent = [t.overview ? `overview ${t.overview.points} points` + (t.detail ? `, detail ${t.detail.points}` : "") : "no waveform",
+    t.grid ? `beat grid, ${t.bpm.toFixed(2)} BPM analysed` : "no beat grid"].join(" · ");
+  renderInfo(D);
+}
+
+// ---- Layout --------------------------------------------------------------------------------------------------
+function deckView(n) {
+  if (decks.has(n)) return decks.get(n);
+  const el = document.createElement("section");
+  el.className = "deck";
+  el.innerHTML = `<div class="info"><span class="badge">DECK ${n}</span><span class="state"></span>
+    <div style="min-width:0"><div class="title"></div><div class="artist"></div></div>
+    <div class="bands" title="show or hide a band (this deck)">
+      <button data-b="0" style="--c:var(--low)">Bass</button><button data-b="1" style="--c:var(--mid)">Mids</button><button data-b="2" style="--c:var(--high)">Highs</button></div>
+    <div class="shift" title="move the bar lines (which beat is 1) by one beat; remembered per track in this browser">
+      <span class="lbl">bars</span> <button data-d="-1">◀</button><b class="shiftv">0</b><button data-d="1">▶</button></div>
+    <div class="nums"><div><span>time </span><b class="time">–</b></div><div><span>bar </span><b class="bar">–</b></div>
+    <div><span>BPM </span><b class="bpm">–</b> <span class="pitch"></span></div></div></div>
+    <canvas class="zoom"></canvas><canvas class="over"></canvas><div class="note"></div>`;
+  const list = $("decks");
+  const after = [...list.children].find(c => +c.dataset.deck > n);
+  el.dataset.deck = n;
+  list.insertBefore(el, after ?? null);
+  const D = { n, el, state: null, pos: null, track: null, overImg: null, bands: [true, true, true], shift: 0,
+    zoom: el.querySelector(".zoom"), over: el.querySelector(".over"), note: el.querySelector(".note"),
+    q: s => el.querySelector(s) };
+  for (const b of el.querySelectorAll(".bands button")) b.onclick = () => {
+    const i = +b.dataset.b;
+    D.bands[i] = !D.bands[i];
+    b.classList.toggle("off", !D.bands[i]);
+    D.overImg = null; // redraw the overview with the new bands
+  };
+  for (const b of el.querySelectorAll(".shift button")) b.onclick = () => {
+    const key = D.state?.trackKey;
+    if (!key) return;
+    // Four beats shift is no shift: keep it in −1..+2 (−2 and +2 are the same bar lines).
+    const m = (((D.shift + +b.dataset.d) % 4) + 4) % 4;
+    D.shift = m > 2 ? m - 4 : m;
+    const all = JSON.parse(localStorage.getItem("deckview.shift") || "{}");
+    if (D.shift) all[key] = D.shift; else delete all[key];
+    localStorage.setItem("deckview.shift", JSON.stringify(all));
+    D.overImg = null;
+    renderInfo(D);
+  };
+  D.zoom.addEventListener("wheel", e => { e.preventDefault(); zoomS = Math.min(60, Math.max(1, zoomS * Math.exp(e.deltaY * 0.0015))); }, { passive: false });
+  decks.set(n, D);
+  $("decks").classList.toggle("grid", decks.size > 2);
+  return D;
+}
+// Decks 1 and 2 are there from the start (more appear if the device has them), so nothing jumps on connect.
+queueMicrotask(() => { for (const n of [1, 2]) renderInfo(deckView(n)); });
+addEventListener("keydown", e => {
+  if (e.key === "+" || e.key === "=") zoomS = Math.max(1, zoomS * 0.75);
+  if (e.key === "-") zoomS = Math.min(60, zoomS / 0.75);
+});
+
+function renderInfo(D) {
+  const s = D.state;
+  D.el.classList.toggle("empty", !s?.loaded);
+  D.q(".state").textContent = !s?.loaded ? "" : s.playing ? "▶" : "❚❚";
+  D.q(".title").textContent = s?.loaded ? s.title || "(no title)" : "no track loaded";
+  D.q(".artist").textContent = s?.loaded ? s.artist : "";
+  D.q(".shiftv").textContent = (D.shift > 0 ? "+" : "") + D.shift;
+  D.q(".shiftv").classList.toggle("moved", D.shift !== 0);
+}
+
+// ---- Legend --------------------------------------------------------------------------------------------------
+/** Every colour and line of the view; the mixed colours are computed like in waveImage(). */
+function buildLegend() {
+  const mix = (...bs) => { const c = [0, 0, 0]; for (const b of bs) for (let k = 0; k < 3; k++) c[k] = Math.min(T.cap, c[k] + BAND_RGB[b][k]); return `rgb(${c})`; };
+  const sw = bg => `<span class="sw" style="background:${bg}"></span>`;
+  const line = (col, w = 1) => `<span class="sw" style="background:#4a5059"><span style="position:absolute;left:16px;top:0;bottom:0;width:${w}px;background:${col}"></span></span>`;
+  const items = [
+    ["Waveform: one band", [
+      [sw(mix(0)), "Bass (low): kick, bassline"],
+      [sw(mix(1)), "Mids: synths, vocals, snare body"],
+      [sw(mix(2)), "Highs: hi-hats, cymbals, noise"]]],
+    ["Waveform: bands overlapping (colours add up like light)", [
+      [sw(mix(0, 1)), "Bass + mids"],
+      [sw(mix(0, 2)), "Bass + highs"],
+      [sw(mix(1, 2)), "Mids + highs"],
+      [sw(mix(0, 1, 2)), "All three bands"]]],
+    ["Lines and areas", [
+      [line(T.beat), "Beat"],
+      [line(T.bar), "Bar start (every 4th beat), with the bar number"],
+      [`<span class="sw" style="background:#4a5059"><span style="position:absolute;left:14px;top:0;bottom:0;width:7px;background:${PHRASE_EDGE}"></span><span style="position:absolute;left:16px;top:0;bottom:0;width:3px;background:${PHRASE}"></span></span>`, "Every 16 bars (bar number in bold, same colour)"],
+      [line(PLAY, 2), "Playhead"],
+      [sw("linear-gradient(90deg, var(--text) 50%, transparent 50%), linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), var(--text)"), "Zoom view: before the start / after the end of the track (darkened, right half)"],
+      [sw("linear-gradient(90deg, transparent 50%, var(--text) 50%), linear-gradient(rgba(0,0,0,.5), rgba(0,0,0,.5)), var(--text)"), "Overview: the part already played (darkened, left half)"],
+      [`<span class="sw" style="background:#4a5059;border:1px solid rgba(255,255,255,.7)"></span>`, "Overview: what the zoom view shows"]]],
+  ];
+  $("legend").innerHTML = items.map(([h, list]) => `<h3>${h}</h3>` + list.map(([s, t]) => `<div class="item">${s}<span>${t}</span></div>`).join("")).join("") +
+    `<h3>Note</h3><div class="item" style="grid-column:1/-1;color:var(--dim)">Denon (StageLinQ): the device stores three values per point; which is bass, mids or highs is inferred from how the tracks look (kicks show up in the bass colour), not confirmed. Pioneer (TCNet): one level per point, coloured by the device&#39;s colour value (bright theme: blue to white, as the TCNet spec describes it; club theme: dark blue to grey-blue).</div>`;
+}
+$("legendBtn").onclick = () => {
+  if (!$("legend").innerHTML) buildLegend();
+  $("legend").classList.toggle("on");
+  $("legendBtn").classList.toggle("on");
+};
+
+// ---- Time and beats ------------------------------------------------------------------------------------------
+const length = D => D.state?.lengthS || D.track?.lengthS || 0;
+/** Tempo factor of the deck against the analysed grid (pitch). */
+const speed = D => (D.track?.bpm && D.state?.bpm) ? D.state.bpm / D.track.bpm : 1;
+/** Playhead in track seconds, interpolated between position updates. */
+function position(D, now = performance.now()) {
+  const p = D.pos;
+  if (!p) return 0;
+  if (!D.state?.playing) return p.seconds;
+  return p.seconds + Math.min(0.5, (now - p.recv) / 1000) * speed(D);
+}
+/** Grid segment for a time or a beat: markers, constant tempo between neighbours, extended at both ends. */
+function seg(m, key, v) {
+  let i = 0;
+  while (i < m.length - 2 && v >= m[i + 1][key]) i++;
+  return [m[i], m[i + 1] ?? { seconds: m[i].seconds + 0.5, beat: m[i].beat + 1 }];
+}
+function beatAt(grid, t) {
+  if (!grid?.markers?.length) return null;
+  const [a, b] = seg(grid.markers, "seconds", t);
+  return a.beat + (t - a.seconds) * (b.beat - a.beat) / (b.seconds - a.seconds);
+}
+function timeOfBeat(grid, k) {
+  const [a, b] = seg(grid.markers, "beat", k);
+  return a.seconds + (k - a.beat) * (b.seconds - a.seconds) / (b.beat - a.beat);
+}
+const fmt = t => `${t < 0 ? "-" : ""}${Math.floor(Math.abs(t) / 60)}:${(Math.abs(t) % 60).toFixed(1).padStart(4, "0")}`;
+
+// ---- Drawing -------------------------------------------------------------------------------------------------
+function fit(c) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return [g, r.width, r.height];
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// ---- Themes ---------------------------------------------------------------------------------------------------
+// Canvas colours per theme (the page colours are CSS variables, see :root[data-theme=club]). band: low, mid, high;
+// cap: brightest channel value where bands add up (club: no white); tint: colour of single-band waveforms (TCNet)
+// for a colour value 0..255.
+const THEMES = {
+  bright: { band: [[230, 60, 50], [80, 210, 90], [70, 140, 255]], cap: 255, tint: c => [c, c, 255],
+    beat: "rgba(255,255,255,.12)", bar: "rgba(255,255,255,.35)", phrase: "#ffc83c", phraseEdge: "rgba(0,0,0,.65)", frame: "rgba(255,255,255,.5)" },
+  club: { band: [[25, 45, 150], [25, 105, 90], [85, 55, 135]], cap: 115, tint: c => [Math.round(c * 0.35), Math.round(c * 0.45), 140],
+    beat: "rgba(255,255,255,.05)", bar: "rgba(255,255,255,.14)", phrase: "#9a7320", phraseEdge: "rgba(0,0,0,.7)", frame: "rgba(255,255,255,.22)" },
+};
+let T, PLAY, DIM, PHRASE, PHRASE_EDGE, BAND_RGB;
+function applyTheme(name) {
+  if (!THEMES[name]) name = "bright";
+  T = THEMES[name];
+  document.documentElement.dataset.theme = name;
+  PLAY = css("--play"); DIM = css("--dim");
+  PHRASE = T.phrase; PHRASE_EDGE = T.phraseEdge; BAND_RGB = T.band;
+  for (const D of decks.values()) D.overImg = null; // redraw overviews
+  if ($("legend").innerHTML) buildLegend();
+  for (const r of document.querySelectorAll("input[name=theme]")) r.checked = r.value === name;
+  localStorage.setItem("deckview.theme", name);
+}
+for (const r of document.querySelectorAll("input[name=theme]")) r.onchange = () => applyTheme(r.value);
+$("settingsBtn").onclick = () => { $("settings").classList.toggle("on"); $("settingsBtn").classList.toggle("on"); };
+/** Band values at time t (linear between overview points), or null. */
+function bandsAt(ov, t, out) {
+  const x = t / ov.secondsPerPoint - 0.5, i = Math.floor(x), f = x - i;
+  if (i < -1 || i >= ov.points) return null;
+  const B = ov.bands.length;
+  for (let b = 0; b < B; b++) {
+    const v0 = i >= 0 ? ov.values[i * B + b] : 0, v1 = i + 1 < ov.points ? ov.values[(i + 1) * B + b] : 0;
+    out[b] = v0 + (v1 - v0) * f;
+  }
+  return out;
+}
+/** Mirrored waveform as pixels: per column the band heights, colours added where bands overlap. Writing an
+ *  ImageData is far cheaper than thousands of 1-px rectangles (those made the page run at 4 fps).
+ *  W, H in device pixels; tOf(x) gives the time of device column x. Returns the (cached) ImageData. */
+function waveImage(D, slot, W, H, ov, tOf) {
+  let img = D[slot];
+  if (!img || img.width !== W || img.height !== H) img = D[slot] = new ImageData(W, H);
+  const px = new Uint32Array(img.data.buffer);
+  px.fill(0);
+  const mid = H / 2, v = [0, 0, 0], h = [0, 0, 0], B = Math.min(3, ov.bands.length), on = D.bands;
+  const rgb = BAND_RGB.map(c => [...c]);
+  for (let x = 0; x < W; x++) {
+    const t = tOf(x);
+    if (!bandsAt(ov, t, v)) continue;
+    if (ov.tint) { // single band with a colour value per point: blue (0) to white (1)
+      const i = Math.min(ov.points - 1, Math.max(0, Math.floor(t / ov.secondsPerPoint))), c = Math.round(255 * (ov.tint[i] ?? 0));
+      [rgb[0][0], rgb[0][1], rgb[0][2]] = T.tint(c);
+    }
+    let hm = 0;
+    for (let b = 0; b < B; b++) { h[b] = on[b] ? Math.max(0.5, v[b] * (mid - 2)) : -1; if (h[b] > hm) hm = h[b]; }
+    if (hm < 0) continue;
+    const y0 = Math.max(0, Math.floor(mid - hm)), y1 = Math.min(H - 1, Math.ceil(mid + hm));
+    for (let y = y0; y <= y1; y++) {
+      const d = Math.abs(y + 0.5 - mid);
+      let r = 0, g = 0, bl = 0;
+      for (let b = 0; b < B; b++) if (d <= h[b]) { r += rgb[b][0]; g += rgb[b][1]; bl += rgb[b][2]; }
+      if (r | g | bl) px[y * W + x] = 0xff000000 | (Math.min(T.cap, bl) << 16) | (Math.min(T.cap, g) << 8) | Math.min(T.cap, r);
+    }
+  }
+  return img;
+}
+
+function drawZoom(D) {
+  const [g, W, H] = fit(D.zoom);
+  g.clearRect(0, 0, W, H);
+  if (!D.state?.loaded) return;
+  const pos = position(D), px = W / 2, sPerPx = 2 * zoomS / W;
+  const tOf = x => pos + (x - px) * sPerPx;
+  const grid = D.track?.grid, dpr = devicePixelRatio || 1;
+  const zw = D.track?.detail ?? D.track?.overview; // the finer waveform if the device has one
+  if (zw) g.putImageData(waveImage(D, "zoomImg", D.zoom.width, D.zoom.height, zw, x => tOf(x / dpr)), 0, 0);
+  // Beat lines over the waveform.
+  if (grid?.markers?.length) {
+    const b0 = Math.ceil(beatAt(grid, tOf(0))), b1 = Math.floor(beatAt(grid, tOf(W)));
+    const phrases = [];
+    for (let k = b0; k <= b1 && k - b0 < 2000; k++) {
+      const kb = k - D.shift; // beat number counted from the (shifted) downbeat
+      const x = px + (timeOfBeat(grid, k) - pos) / sPerPx, bar = ((kb % 4) + 4) % 4 === 0, phrase = ((kb % 64) + 64) % 64 === 0;
+      if (phrase) { phrases.push([x, Math.floor(kb / 4) + 1]); continue; }
+      g.fillStyle = bar ? T.bar : T.beat;
+      g.fillRect(Math.round(x), 0, 1, H);
+      if (bar && zoomS < 30) { g.fillStyle = DIM; g.font = "10px system-ui"; g.fillText(String(Math.floor(kb / 4) + 1), x + 3, 11); }
+    }
+    // Every 16 bars: solid yellow with a dark edge (stands out on the white waveform too), drawn over the rest.
+    for (const [x, n] of phrases) {
+      const xi = Math.round(x);
+      g.fillStyle = PHRASE_EDGE; g.fillRect(xi - 2, 0, 7, H);
+      g.fillStyle = PHRASE; g.fillRect(xi - 1, 0, 3, H);
+      g.font = "bold 11px system-ui"; g.fillText(String(n), xi + 5, 12);
+    }
+  }
+  // Track start and end.
+  g.fillStyle = "rgba(0,0,0,.45)";
+  const xs = px - pos / sPerPx, xe = px + (length(D) - pos) / sPerPx;
+  if (xs > 0) g.fillRect(0, 0, xs, H);
+  if (length(D) && xe < W) g.fillRect(xe, 0, W - xe, H);
+  // Playhead.
+  g.fillStyle = PLAY;
+  g.fillRect(px - 1, 0, 2, H);
+}
+
+function drawOver(D) {
+  const [g, W, H] = fit(D.over);
+  g.clearRect(0, 0, W, H);
+  const len = length(D);
+  if (!D.state?.loaded || !len) return;
+  const ov = D.track?.overview;
+  if (ov && (!D.overImg || D.overImg.width !== D.over.width)) {
+    const c = document.createElement("canvas"); c.width = D.over.width; c.height = D.over.height;
+    const cg = c.getContext("2d"), d = devicePixelRatio || 1;
+    cg.putImageData(waveImage(D, "overPx", c.width, c.height, ov, x => x / c.width * len), 0, 0);
+    cg.setTransform(d, 0, 0, d, 0, 0);
+    // Every 16 bars a yellow line with a dark edge, like in the zoom view.
+    const grid = D.track.grid;
+    if (grid?.markers?.length) {
+      for (let k = Math.ceil((beatAt(grid, 0) - D.shift) / 64) * 64 + D.shift; timeOfBeat(grid, k) < len; k += 64) {
+        const xi = Math.round(timeOfBeat(grid, k) / len * W);
+        cg.fillStyle = PHRASE_EDGE; cg.fillRect(xi - 1, 0, 4, H);
+        cg.fillStyle = PHRASE; cg.fillRect(xi, 0, 2, H);
+      }
+    }
+    D.overImg = c;
+  }
+  if (D.overImg) g.drawImage(D.overImg, 0, 0, W, H);
+  const x = position(D) / len * W;
+  g.fillStyle = "rgba(0,0,0,.5)"; g.fillRect(0, 0, x, H); // played part darker
+  g.fillStyle = PLAY; g.fillRect(x - 1, 0, 2, H);
+  // Visible window of the zoom view.
+  g.strokeStyle = T.frame;
+  g.strokeRect(x - zoomS / len * W, 0.5, 2 * zoomS / len * W, H - 1);
+}
+
+function frame() {
+  for (const D of decks.values()) {
+    const pos = position(D), s = D.state;
+    D.q(".time").textContent = s?.loaded ? `${fmt(pos)} / ${fmt(length(D))}` : "–";
+    const b0 = beatAt(D.track?.grid, pos), b = b0 == null ? null : b0 - D.shift;
+    D.q(".bar").textContent = s?.loaded && b != null ? `${Math.floor(b / 4) + 1}.${((Math.floor(b) % 4) + 4) % 4 + 1}` : "–";
+    D.q(".bpm").textContent = s?.loaded ? (s.bpm || 0).toFixed(2) : "–";
+    const pitch = D.track?.bpm ? (s.bpm / D.track.bpm - 1) * 100 : null;
+    D.q(".pitch").textContent = s?.loaded && pitch != null ? (p => `(${p >= 0 ? "+" : ""}${p.toFixed(1)} %)`)(Math.abs(pitch) < 0.05 ? 0 : pitch) /* no "-0.0" */ : "";
+    drawZoom(D);
+    drawOver(D);
+  }
+  requestAnimationFrame(frame);
+}
+applyTheme(localStorage.getItem("deckview.theme") || "bright");
+requestAnimationFrame(frame);
+addEventListener("resize", () => { for (const D of decks.values()) D.overImg = null; });
+</script>
+</body>
+</html>

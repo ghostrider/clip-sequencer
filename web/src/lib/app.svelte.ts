@@ -3,12 +3,12 @@
 
 import { applyTheme, resolveTheme } from './themes';
 import type {
-  Appearance, ClipRef, ClipView, Command, CueAt, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
+  Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
   Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, When,
 } from './types';
 
-/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console. */
-export type MainTab = 'sequencer' | 'console' | 'luts';
+/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console, Ctrl+4 Stems, Ctrl+5 Decks, Ctrl+6 Library. */
+export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library';
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
@@ -55,6 +55,14 @@ class AppState {
 
   /** Top-level tab (M12 E). Log records only flow while the Console tab is open. */
   tab = $state<MainTab>('sequencer');
+  /** Decks tab: the DJ deck source and what is on each deck (`decks` message). */
+  deckLink = $state<DecksView | null>(null);
+  /** Decks tab: gets the playheads (`deck_positions`, only while the tab is open). Not reactive: 20 Hz. */
+  onDeckPositions: ((p: DeckPosition[]) => void) | null = null;
+  /** Decks tab: faders, crossfader and on air (`deck_mixer`, only while the tab is open). */
+  deckMixer = $state<DeckMixer | null>(null);
+  /** The track library (SPEC §17), from the `library` message. */
+  library = $state<LibraryView | null>(null);
   /** The LUT library (SPEC §14), from the `luts` message. */
   luts = $state<LutsView | null>(null);
   /** LUT selected in the LUT tab. */
@@ -124,6 +132,7 @@ class AppState {
         })
         .catch(() => {});
       if (this.tab === 'console') this.send({ cmd: 'log_subscribe' });
+      if (this.tab === 'decks') this.send({ cmd: 'decks_subscribe' });
       this.checkFfgl();
     };
     ws.onclose = () => {
@@ -140,6 +149,10 @@ class AppState {
       } else if (msg.type === 'log') this.addLogs(msg.data);
       else if (msg.type === 'log_stats') this.logStats = msg.data;
       else if (msg.type === 'luts') this.luts = msg.data;
+      else if (msg.type === 'decks') this.deckLink = msg.data;
+      else if (msg.type === 'deck_positions') this.onDeckPositions?.(msg.data);
+      else if (msg.type === 'deck_mixer') this.deckMixer = msg.data;
+      else if (msg.type === 'library') this.library = msg.data;
       else if (msg.type === 'update') {
         this.update = msg.data;
         // The start-up check found something to offer, or an install runs: show the dialog.
@@ -215,9 +228,12 @@ class AppState {
     if (tab === this.tab) return;
     this.errorsSeen = this.logStats.errors;
     const wasConsole = this.tab === 'console';
+    const wasDecks = this.tab === 'decks';
     this.tab = tab;
     if (tab === 'console') this.send({ cmd: 'log_subscribe' });
     else if (wasConsole) this.send({ cmd: 'log_unsubscribe' });
+    if (tab === 'decks') this.send({ cmd: 'decks_subscribe' });
+    else if (wasDecks) this.send({ cmd: 'decks_unsubscribe' });
   }
 
   /** New errors since the Console tab was last visible (badge on the tab). */

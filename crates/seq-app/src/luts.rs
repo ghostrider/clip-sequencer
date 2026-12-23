@@ -438,8 +438,9 @@ fn load_all(dir: &Path) -> Vec<(String, LutDoc)> {
 }
 
 /// Writes `text` to `path` through `<path>.tmp` and a rename; skipped when the file already holds exactly that.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<bool> {
-    if std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+pub(crate) fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<bool> {
+    let text = data.as_ref();
+    if std::fs::read(path).is_ok_and(|old| old == text) {
         return Ok(false);
     }
     let tmp = path.with_extension(format!(
@@ -486,7 +487,7 @@ fn write_files(dir: &Path, name: &str, doc: &LutDoc, table: &Table) -> Result<()
     let cube = dir.join(format!("{name}.cube"));
     let a = write_atomic(&json, &(doc.to_json() + "\n"))
         .map_err(|e| format!("{}: {e}", json.display()));
-    let b = write_atomic(&cube, &write_cube(name, table))
+    let b = write_atomic(&cube, write_cube(name, table))
         .map_err(|e| format!("{}: {e}", cube.display()));
     a.and(b).map(|_| ())
 }

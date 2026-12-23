@@ -62,6 +62,10 @@ parameter to match.
 The UI listens on `127.0.0.1` only: it can be opened on this computer, not from other devices. It has no
 password; any program on the computer can use it, like Resolume's own webserver.
 
+The **Decks** tab talks to DJ players on the local network only when you choose a DJ system there (off by
+default): it announces itself to Denon players (StageLinQ) or joins TCNet as a listener, and reads what the players
+play. It sends nothing to the internet. [Following the DJ decks](dj-decks.md).
+
 ## Recording
 
 **Preferences → Recording**: **Quantize** (recorded clicks snap to sixteenths, eighths or beats) and **Latency**

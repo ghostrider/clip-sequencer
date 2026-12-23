@@ -59,6 +59,12 @@ pub struct ServerCtx {
     pub luts: Arc<crate::luts::LutLibrary>,
     /// In-app update (SPEC §15); every UI gets its state (`update`) on connect and on each change.
     pub update: Arc<crate::update_ctl::UpdateCtl>,
+    /// Decks tab: what the DJ decks play (StageLinQ, TCNet). Every UI gets the deck states (`decks`); the
+    /// playheads (`deck_positions`) only while it shows the tab.
+    pub decks: Arc<deck_link::DeckHub>,
+    /// Track library (SPEC §17): every UI gets it (`library`), and the `decks` message says which entry each deck
+    /// plays.
+    pub library: Arc<crate::library::Library>,
 }
 
 /// The UI part of the settings, as sent to every UI (`appearance` message): theme, the editor's guide lines
@@ -124,6 +130,12 @@ pub fn router(ctx: ServerCtx) -> Router {
         .route("/api/luts/table", get(lut_table))
         .route("/api/luts/cube", get(lut_cube))
         .route("/api/luts/import", post(lut_import))
+        .route("/api/decks/track", get(deck_track))
+        .route("/api/library/entry", get(library_entry))
+        .route("/api/library/detected", get(library_detected))
+        .route("/api/library/audio", get(library_audio))
+        .route("/api/library/waveform", get(library_waveform))
+        .route("/api/library/align", get(library_align))
         .route("/thumbs/clip/{file}", get(clip_thumb))
         .route("/thumbs/seq/{file}", get(seq_thumb))
         .route("/plugin/v1/view.txt", get(plugin_view))
@@ -471,6 +483,52 @@ enum ClientMsg {
     SetDebugLog {
         on: bool,
     },
+    /// Decks tab opened / closed: playheads flow only while it is open.
+    DecksSubscribe,
+    DecksUnsubscribe,
+    /// Decks tab: follow this DJ system (or `off`); saved in the settings.
+    SetDeckSource {
+        source: deck_link::SourceKind,
+    },
+    /// Track library (SPEC §17): import the stem tagger's folder (runs in the background; a notice says how it went).
+    LibraryImport {
+        folder: String,
+    },
+    /// Add or replace an entry.
+    LibrarySave {
+        entry: track_lib::Entry,
+    },
+    /// Remove an entry (its folder goes to `library/.trash`).
+    LibraryDelete {
+        id: Uuid,
+    },
+    /// The track on `deck` is this entry (its source is remembered).
+    LibraryLink {
+        id: Uuid,
+        deck: u8,
+    },
+    /// Undo a link: the track on `deck` is not this entry.
+    LibraryUnlink {
+        id: Uuid,
+        deck: u8,
+    },
+    /// Beat offset of the track on `deck` in its matched entry (the Decks tab's bar shift).
+    LibraryOffset {
+        deck: u8,
+        offset: i64,
+    },
+    /// Auto annotation of an entry's WAV (`bpm`: the tempo; default the entry's grid). In the background.
+    LibraryAnalyse {
+        id: Uuid,
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
+    /// Add a WAV file as an entry, then analyse it at `bpm` (if given). In the background.
+    LibraryAddFile {
+        path: String,
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
     /// LUT tab (SPEC §14): a new LUT, a copy of `from` or one that changes nothing.
     LutCreate {
         name: String,
@@ -515,6 +573,17 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
     let mut appearance = ctx.appearance.subscribe();
     let mut luts = ctx.luts.subscribe();
     let mut update = ctx.update.subscribe();
+    let (mut deck_status, mut deck_states, mut deck_source) =
+        (ctx.decks.status(), ctx.decks.decks(), ctx.decks.source());
+    let mut library = ctx.library.subscribe();
+    let lib = ctx.library.clone();
+    let mut deck_positions: Option<watch::Receiver<DeckPositions>> = None;
+    let mut deck_tick = tokio::time::interval(DECK_POSITIONS);
+    deck_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Faders and on air, like the playheads: only while the tab is open, at most every DECK_POSITIONS.
+    let mut deck_mixer: Option<watch::Receiver<deck_link::Mixer>> = None;
+    let mut mixer_tick = tokio::time::interval(DECK_POSITIONS);
+    mixer_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Log records go out only while this UI shows its Console tab; the stats (error count for
     // the tab's badge, dropped records) always.
     let mut logs: Option<broadcast::Receiver<LogRecord>> = None;
@@ -528,6 +597,11 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
         msg("log_stats", &stats),
         msg("appearance", &*appearance.borrow_and_update()),
         msg("update", &*update.borrow_and_update()),
+        {
+            library.borrow_and_update();
+            msg("library", &lib.view())
+        },
+        decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
         {
             luts.borrow_and_update();
             msg("luts", &ctx.luts.view())
@@ -556,6 +630,45 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                 Ok(()) => msg("update", &*update.borrow_and_update()),
                 Err(_) => return,
             },
+            r = deck_status.changed() => match r {
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Err(_) => return,
+            },
+            r = deck_states.changed() => match r {
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Err(_) => return,
+            },
+            r = deck_source.changed() => match r {
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Err(_) => return,
+            },
+            _ = deck_tick.tick(), if deck_positions.is_some() => {
+                let p = deck_positions.as_mut().unwrap();
+                if !p.has_changed().unwrap_or(false) {
+                    continue;
+                }
+                let all: Vec<_> = p.borrow_and_update().values().cloned().collect();
+                msg("deck_positions", &all)
+            }
+            _ = mixer_tick.tick(), if deck_mixer.is_some() => {
+                let m = deck_mixer.as_mut().unwrap();
+                if !m.has_changed().unwrap_or(false) {
+                    continue;
+                }
+                let mixer = m.borrow_and_update().clone();
+                msg("deck_mixer", &mixer)
+            }
+            r = library.changed() => match r {
+                Ok(()) => {
+                    library.borrow_and_update();
+                    // The entries, then the matches (they may have changed with them).
+                    if socket.send(msg("library", &lib.view())).await.is_err() {
+                        return;
+                    }
+                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib)
+                }
+                Err(_) => return,
+            },
             r = luts.changed() => match r {
                 Ok(()) => {
                     luts.borrow_and_update();
@@ -572,6 +685,35 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         batch.clear();
                         let snapshot = json!({"records": logging::snapshot(), "stats": logging::stats()});
                         msg("log_snapshot", &snapshot)
+                    }
+                    Ok(ClientMsg::DecksSubscribe) => {
+                        deck_positions = Some(ctx.decks.positions());
+                        let mut m = ctx.decks.mixer();
+                        m.mark_changed(); // the current state goes out with the next tick
+                        deck_mixer = Some(m);
+                        continue;
+                    }
+                    Ok(ClientMsg::DecksUnsubscribe) => {
+                        deck_positions = None;
+                        deck_mixer = None;
+                        continue;
+                    }
+                    Ok(
+                        cmd @ (ClientMsg::LibraryImport { .. }
+                        | ClientMsg::LibrarySave { .. }
+                        | ClientMsg::LibraryDelete { .. }
+                        | ClientMsg::LibraryLink { .. }
+                        | ClientMsg::LibraryUnlink { .. }
+                        | ClientMsg::LibraryOffset { .. }
+                        | ClientMsg::LibraryAnalyse { .. }
+                        | ClientMsg::LibraryAddFile { .. }),
+                    ) => {
+                        library_command(&ctx, cmd);
+                        continue;
+                    }
+                    Ok(ClientMsg::SetDeckSource { source }) => {
+                        set_deck_source(&ctx, source).await;
+                        continue;
                     }
                     Ok(ClientMsg::LogUnsubscribe) => {
                         logs = None;
@@ -629,6 +771,262 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
         if socket.send(out).await.is_err() {
             return;
         }
+    }
+}
+
+type DeckPositions = std::collections::BTreeMap<u8, deck_link::DeckPosition>;
+
+/// Playheads go to a UI showing the Decks tab at most this often (it interpolates between them).
+const DECK_POSITIONS: Duration = Duration::from_millis(50);
+
+/// The `decks` message: the source, its status, every deck's state and which library entry each deck plays.
+fn decks_msg(
+    status: &mut watch::Receiver<deck_link::Status>,
+    decks: &mut watch::Receiver<std::collections::BTreeMap<u8, deck_link::DeckState>>,
+    source: &mut watch::Receiver<deck_link::SourceKind>,
+    library: &crate::library::Library,
+) -> Message {
+    let all = decks.borrow_and_update().clone();
+    let matches = library.matches(&all);
+    let decks: Vec<_> = all.into_values().collect();
+    msg(
+        "decks",
+        &json!({
+            "source": *source.borrow_and_update(),
+            "status": *status.borrow_and_update(),
+            "decks": decks,
+            "matches": matches,
+        }),
+    )
+}
+
+/// Track library commands; errors become notices. The import runs in the background (it hashes audio files).
+fn library_command(ctx: &ServerCtx, cmd: ClientMsg) {
+    let lib = ctx.library.clone();
+    let notice = {
+        let commands = ctx.commands.clone();
+        move |m: String| {
+            let _ = commands.send(EngineCommand::Notice(m));
+        }
+    };
+    let deck = |n: u8| ctx.decks.decks().borrow().get(&n).cloned();
+    let r = match cmd {
+        ClientMsg::LibraryImport { folder } => {
+            tokio::spawn(async move {
+                let dir = std::path::PathBuf::from(&folder);
+                let r = tokio::task::spawn_blocking(move || lib.import_tagger(&dir)).await;
+                notice(match r {
+                    Ok(Ok(rep)) => {
+                        let mut m = format!(
+                            "Library import: {} imported, {} already in the library",
+                            rep.imported.len(),
+                            rep.skipped.len()
+                        );
+                        if !rep.failed.is_empty() {
+                            let f: Vec<String> = rep
+                                .failed
+                                .iter()
+                                .map(|(n, e)| format!("{n}: {e}"))
+                                .collect();
+                            m += &format!(", {} not imported ({})", f.len(), f.join("; "));
+                        }
+                        m
+                    }
+                    Ok(Err(e)) => format!("Library import from {folder}: {e}"),
+                    Err(e) => format!("Library import: {e}"),
+                });
+            });
+            return;
+        }
+        ClientMsg::LibraryAnalyse { id, bpm } => {
+            let name = lib.get(id).map(|e| e.title).unwrap_or_default();
+            notice(format!("Library: analysing {name}…"));
+            tokio::spawn(async move {
+                let r = tokio::task::spawn_blocking(move || lib.analyse(id, bpm)).await;
+                notice(match r {
+                    Ok(Ok(s)) => format!("Library: {name} analysed: {s}"),
+                    Ok(Err(e)) => format!("Library: {name}: {e}"),
+                    Err(e) => format!("Library: {e}"),
+                });
+            });
+            return;
+        }
+        ClientMsg::LibraryAddFile { path, bpm } => {
+            tokio::spawn(async move {
+                let r = tokio::task::spawn_blocking(move || {
+                    let (id, new) = lib.add_file(std::path::Path::new(&path))?;
+                    let mut m = if new {
+                        format!("Library: added {path}")
+                    } else {
+                        format!("Library: {path} is already in the library")
+                    };
+                    if let Some(bpm) = bpm.filter(|_| new) {
+                        m += &match lib.analyse(id, Some(bpm)) {
+                            Ok(s) => format!("; analysed: {s}"),
+                            Err(e) => format!("; not analysed: {e}"),
+                        };
+                    }
+                    Ok::<_, String>(m)
+                })
+                .await;
+                notice(match r {
+                    Ok(Ok(m)) => m,
+                    Ok(Err(e)) => format!("Library: {e}"),
+                    Err(e) => format!("Library: {e}"),
+                });
+            });
+            return;
+        }
+        ClientMsg::LibrarySave { entry } => lib.save_from_ui(entry),
+        ClientMsg::LibraryDelete { id } => lib.delete(id),
+        ClientMsg::LibraryLink { id, deck: n } => match deck(n) {
+            Some(d) => lib.link(id, &d),
+            None => Err(crate::library::LibraryError::NoDeckTrack(n)),
+        },
+        ClientMsg::LibraryUnlink { id, deck: n } => match deck(n) {
+            Some(d) => lib.unlink(id, &d),
+            None => Err(crate::library::LibraryError::NoDeckTrack(n)),
+        },
+        ClientMsg::LibraryOffset { deck: n, offset } => match deck(n) {
+            Some(d) => lib.set_offset(&d, offset),
+            None => Err(crate::library::LibraryError::NoDeckTrack(n)),
+        },
+        _ => return,
+    };
+    if let Err(e) = r {
+        notice(format!("Library: {e}"));
+    }
+}
+
+/// Switches the deck source and saves the choice (file IO off the async workers).
+async fn set_deck_source(ctx: &ServerCtx, source: deck_link::SourceKind) {
+    ctx.decks.set_source(source);
+    let dir = ctx.data_dir.clone();
+    let saved = tokio::task::spawn_blocking(move || {
+        crate::settings::Settings::update(&dir, |s| -> Result<(), std::io::Error> {
+            s.deck_source = source;
+            Ok(())
+        })
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(_))) {
+        let _ = ctx.commands.send(EngineCommand::Notice(
+            "Decks: could not save the source in the settings".into(),
+        ));
+    }
+}
+
+#[derive(Deserialize)]
+struct LibraryQuery {
+    id: Uuid,
+}
+
+/// A whole library entry, with the kick/snare overrides the `library` message leaves out (Library tab).
+async fn library_entry(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
+    match ctx.library.get(q.id) {
+        Some(e) => ([(header::CACHE_CONTROL, "no-store")], axum::Json(e)).into_response(),
+        None => (StatusCode::NOT_FOUND, "no such entry").into_response(),
+    }
+}
+
+/// An entry's `waveform.bin` (made from its WAV on first use), or 404 when it has no audio.
+async fn library_waveform(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
+    let lib = ctx.library.clone();
+    match tokio::task::spawn_blocking(move || lib.waveform(q.id)).await {
+        Ok(Ok(b)) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            b,
+        )
+            .into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AlignQuery {
+    id: Uuid,
+    /// The deck track's key (as in `/api/decks/track`).
+    key: String,
+}
+
+/// An entry compared with a deck's track: same recording?, time and beat offset (`library::AlignView`).
+async fn library_align(State(ctx): State<ServerCtx>, Query(q): Query<AlignQuery>) -> Response {
+    let Some(track) = ctx.decks.track(&q.key).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            "the player has no analysis of this track",
+        )
+            .into_response();
+    };
+    let lib = ctx.library.clone();
+    match tokio::task::spawn_blocking(move || lib.align(q.id, &track)).await {
+        Ok(Ok(v)) => ([(header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// An entry's `detected.json` (the automatic annotation), or 404.
+async fn library_detected(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
+    if ctx.library.get(q.id).is_none() {
+        return (StatusCode::NOT_FOUND, "no such entry").into_response();
+    }
+    match tokio::fs::read(ctx.library.detected_path(q.id)).await {
+        Ok(b) => (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            b,
+        )
+            .into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, "not analysed").into_response(),
+    }
+}
+
+/// An entry's audio file, for playback in the Library tab. Only paths stored in a library entry are served (the
+/// path is never taken from the request), and only WAV files (entries are saved by the UI too).
+async fn library_audio(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
+    let Some(path) = ctx.library.audio_path(q.id) else {
+        return (StatusCode::NOT_FOUND, "the entry has no audio file").into_response();
+    };
+    if !path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
+    {
+        return (StatusCode::FORBIDDEN, "only WAV files are served").into_response();
+    }
+    match tokio::fs::read(&path).await {
+        Ok(b) => (
+            [
+                (header::CONTENT_TYPE, "audio/wav"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            b,
+        )
+            .into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, format!("{}: {e}", path.display())).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct DeckTrackQuery {
+    key: String,
+}
+
+/// A track's waveform and beat grid as the DJ device has them (may take a few seconds: downloads).
+async fn deck_track(State(ctx): State<ServerCtx>, Query(q): Query<DeckTrackQuery>) -> Response {
+    match ctx.decks.track(&q.key).await {
+        Some(t) => ([(header::CACHE_CONTROL, "no-store")], axum::Json(&*t)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            axum::Json(json!({"error": "not in the device's library (yet)"})),
+        )
+            .into_response(),
     }
 }
 
@@ -735,7 +1133,11 @@ fn handle(ctx: &ServerCtx, text: &str) {
             }
             return;
         }
-        ClientMsg::LogSubscribe | ClientMsg::LogUnsubscribe => return, // per session, above
+        ClientMsg::LogSubscribe
+        | ClientMsg::LogUnsubscribe
+        | ClientMsg::DecksSubscribe
+        | ClientMsg::DecksUnsubscribe
+        | ClientMsg::SetDeckSource { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();
             match ctx.clock.clone() {
@@ -785,7 +1187,15 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::LutDelete { .. }
         | ClientMsg::LutUpdate { .. }
         | ClientMsg::LutClearBase { .. }
-        | ClientMsg::LutApply { .. } => return,
+        | ClientMsg::LutApply { .. }
+        | ClientMsg::LibraryImport { .. }
+        | ClientMsg::LibrarySave { .. }
+        | ClientMsg::LibraryDelete { .. }
+        | ClientMsg::LibraryLink { .. }
+        | ClientMsg::LibraryUnlink { .. }
+        | ClientMsg::LibraryOffset { .. }
+        | ClientMsg::LibraryAnalyse { .. }
+        | ClientMsg::LibraryAddFile { .. } => return,
     };
     let _ = ctx.commands.send(engine_cmd);
 }

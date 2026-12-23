@@ -7,6 +7,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- **Decks tab** (Ctrl+5): follows the DJ's players, live: track, waveform, beat grid with bar numbers, playhead,
+  BPM and pitch per deck. Denon players over StageLinQ, Pioneer players through a PRO DJ LINK Bridge (TCNet). Off
+  by default; it only reads from the DJ gear. Zoom, pan through the waveform with **Back to live** (L), bar lines
+  movable by a beat, band toggles, a dark club colour set, and an on-air highlight from the mixer.
+- **Track library** (`<data-dir>/library`): sections and markers per track, imported from the stem tagger or made
+  in the Decks tab. A deck's track is found by its source, its file name or title + artist + length; its sections
+  show under the waveform. **Tag** on a deck: I / O / M mark section start, end and markers at the playhead,
+  1–6 pick the label, drag to adjust, Ctrl+Z to undo. **Auto structure** proposes the sections from the player's
+  waveform.
+- **Library tab** (Ctrl+6): the stem tagger inside the app. Add WAV files, analyse them (beat grid, kicks, snares,
+  structure), fix kicks and snares, mark sections, breaks, kick patterns and markers while listening with clicks.
+- **Stems (Experimental)** tab (Ctrl+4), right of Library: a placeholder for per-stem control signals from the DJ
+  output (kick, snare, hats, bass, …). It does nothing yet.
+- **Waveform check** in the Decks tab: a library track is compared with the player's waveform ("✓ same waveform"),
+  **Align** puts its sections on the right beats, and a deck whose player sends no waveform shows the library's.
+
 ## [0.5.0] - 2026-11-27
 
 ### Added
@@ -157,7 +177,8 @@ First public release.
 - The data folder is now `%APPDATA%\clip-sequencer`; the old `%APPDATA%\resolume-sequencer` of earlier builds is
   moved there on first start.
 
-[Unreleased]: https://github.com/ghostrider/clip-sequencer/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ghostrider/clip-sequencer/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ghostrider/clip-sequencer/releases/tag/v0.3.0

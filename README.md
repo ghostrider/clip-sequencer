@@ -32,6 +32,11 @@ getting started and for building from source.*
 - Five themes and an editor for your own colours and fonts (Preferences → Appearance).
 - **LUTs tab:** a library of colour LUTs (grading controls, RGB curves, `.cube` import/export) with a before/after
   preview. Resolume's own LUT effect applies them, and it picks up every change while you drag.
+- **Decks tab:** follows the DJ's players live (Denon over StageLinQ, Pioneer through a PRO DJ LINK Bridge): track,
+  waveform, beat grid, playhead and on-air deck, with the track's sections from the library.
+- **Library tab:** your tagged tracks: add WAV files, analyse them (beat grid, kicks, snares, structure) and fix
+  sections, breaks and markers while listening.
+- **Stems (Experimental) tab:** reserved for per-stem control signals from the DJ output; not working yet.
 - Optional FFGL source plugin "1000A Sequence" ([`ffgl/`](ffgl/README.md)) that shows the sequence timeline
   on the `§` clip in Resolume; it ships in the zip and is installed from the app (**File → Install FFGL plugin…**).
 

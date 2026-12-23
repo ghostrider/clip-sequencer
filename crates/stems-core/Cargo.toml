@@ -1,0 +1,20 @@
+[package]
+name = "stems-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+publish.workspace = true
+description = "Pure stem-analysis core: HPSS and per-stem control signals from audio frames (no IO)"
+
+[dependencies]
+realfft.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# WAV reading for the analyse_wav example only; the crate itself does no IO.
+hound.workspace = true
