@@ -543,6 +543,20 @@ export interface Waveform {
   tint?: number[];
 }
 
+/** /api/library/align: a library entry compared with a deck's track (SPEC §17). */
+export interface AlignView {
+  /** The same recording (score ≥ 0.6). */
+  same: boolean;
+  /** The entry's time = the deck track's time + this. */
+  offset_s: number;
+  score: number;
+  margin: number;
+  /** The deck source's beat offset that puts the entry's grid on the deck's; null without an entry grid. */
+  beat_offset: number | null;
+  /** How far the grids are apart beyond whole beats (−0.5..0.5). */
+  beat_phase: number | null;
+}
+
 /** /api/decks/track: what the DJ device knows about a track. */
 export interface TrackInfo {
   key: string;

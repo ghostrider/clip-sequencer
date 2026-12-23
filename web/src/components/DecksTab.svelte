@@ -2,7 +2,7 @@
   // Decks tab: what the DJ decks play (track, waveform, playhead, beat grid), from the app's deck source
   // (deck-link crate: StageLinQ for Denon, TCNet for Pioneer through PRO DJ LINK Bridge). Read-only towards the device;
   // tagging (sections, markers) writes to the track library.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import {
     WAVE_THEMES, beatAt, centreOf, drawOver, drawZoom, fmtTime, lengthOf, mix, newDeck, panTo, position, stripOf,
@@ -10,7 +10,8 @@
   } from '../lib/deckdraw';
   import * as Tag from '../lib/decktag';
   import { autoSections, beatLevels } from '../lib/autophase';
-  import type { DeckMatch, DeckSource, DeckState, LibraryEntry, SectionLabel, TrackInfo } from '../lib/types';
+  import * as Own from '../lib/ownwave';
+  import type { AlignView, DeckMatch, DeckSource, DeckState, LibraryEntry, SectionLabel, TrackInfo } from '../lib/types';
 
   const SHIFT_KEY = 'seq.decks.shift';
   const WAVE_KEY = 'seq.decks.wave';
@@ -203,6 +204,8 @@
     const folder = importFolder.trim();
     if (folder) app.send({ cmd: 'library_import', folder });
   }
+  /** Score from which two waveforms count as the same recording (track_lib::align::SAME_TRACK). */
+  const SAME = 0.6;
   const BY = { source: 'linked', file_name: 'same file name', names: 'same title, artist and length' } as const;
 
   // ---- Tagging (SPEC §16): sections and markers at the playhead by key, edited in place by mouse ----
@@ -361,13 +364,84 @@
     }
     D.track = t;
     D.overImg = null;
+    ownWaveOf.delete(D.n);
+    compared.delete(D.n);
     // Not analysed yet (no waveform or grid): ask again until it is.
     if (!t.overview || !t.grid) setTimeout(() => still() && loadTrack(D, key), 6000);
+    void compare(D.n);
     threeBands[D.n] = (t.overview?.bands.length ?? 3) >= 3;
     notes[D.n] = [
       t.overview ? `overview ${t.overview.points} points` + (t.detail ? `, detail ${t.detail.points}` : '') : 'no waveform',
       t.grid ? `beat grid, ${t.bpm.toFixed(2)} BPM analysed` : 'no beat grid',
     ].join(' · ');
+  }
+
+  // ---- The library entry's own waveform (M33): compared with the player's, or shown instead of a missing one ----
+  /** Per deck: the comparison with the matched entry (`/api/library/align`), for "track key | entry id". */
+  let aligns = $state<Record<number, { k: string; v: AlignView | null; err?: string }>>({});
+  /** What `compare` last ran for, per deck (track key | entry id | grid offset). */
+  const compared = new Map<number, string>();
+  /** Decks showing the entry's waveform because the player has none: the key it was made for. */
+  const ownWaveOf = new Map<number, string>();
+  /** Decoded waveforms per entry id (they only change when the entry's audio does: never). */
+  const ownWaves = new Map<string, Own.OwnWave>();
+  const hasAudio = (e: LibraryEntry | null) => !!e?.sources.some((s) => s.kind === 'file');
+  /** Our time minus the deck's time for a matched entry, from both grids and the offset (0 when unknown). */
+  function gridDelta(D: DeckRt, e: LibraryEntry, m: DeckMatch): number {
+    const t = (D.track?.lengthS ?? 0) / 2, b = beatAt(D.track?.grid, t);
+    return b == null || !e.grid ? 0 : e.grid.beat0_s + ((b + m.beat_offset) * 60) / e.grid.bpm - t;
+  }
+  async function compare(n: number) {
+    const D = rt(n), m = matchOf(n), e = entryOf(n), key = D.state?.trackKey;
+    if (!m || !e || !key || !D.track || !hasAudio(e) || m.entry !== e.id) {
+      compared.delete(n);
+      if (aligns[n]) delete aligns[n];
+      return;
+    }
+    const k = `${key}|${e.id}`;
+    if (compared.get(n) === `${k}|${m.beat_offset}`) return;
+    compared.set(n, `${k}|${m.beat_offset}`);
+    const q = `?id=${encodeURIComponent(e.id)}`;
+    if (!D.track.overview || ownWaveOf.has(n)) {
+      // The player has no waveform: draw ours, placed by the two grids.
+      let w = ownWaves.get(e.id) ?? null;
+      if (!w) {
+        const r = await fetch('/api/library/waveform' + q).catch(() => null);
+        w = r?.ok ? Own.decode(await r.arrayBuffer()) : null;
+        if (w) ownWaves.set(e.id, w);
+      }
+      if (!w || D.state?.trackKey !== key || !D.track) return;
+      const len = D.track.lengthS || w.frames * w.step, delta = gridDelta(D, e, m);
+      D.track = { ...D.track, overview: Own.onDeck(w, len, delta, 1024), detail: Own.onDeck(w, len, delta, Math.round(len / w.step)) };
+      ownWaveOf.set(n, key);
+      D.overImg = null;
+      threeBands[n] = true;
+      notes[n] = 'waveform from the library (the player sends none)' + (D.track.grid ? ` · beat grid, ${D.track.bpm.toFixed(2)} BPM analysed` : '');
+      return;
+    }
+    if (aligns[n]?.k === k && aligns[n].v) return; // the offset changed only: the comparison stays
+    aligns[n] = { k, v: null };
+    try {
+      const r = await fetch(`/api/library/align${q}&key=${encodeURIComponent(key)}`);
+      if (aligns[n]?.k !== k) return;
+      aligns[n] = r.ok ? { k, v: await r.json() } : { k, v: null, err: await r.text() };
+    } catch {
+      if (aligns[n]?.k === k) aligns[n] = { k, v: null, err: 'app not reachable' };
+    }
+  }
+  // A deck gets (or loses) a library match: compare again.
+  $effect(() => {
+    for (const n of deckNums) {
+      void matchOf(n);
+      void entryOf(n);
+      void states.get(n)?.trackKey;
+      untrack(() => void compare(n));
+    }
+  });
+  /** Puts the entry's grid where the waveforms say (the deck source's beat offset). */
+  function applyAlign(n: number) {
+    const v = aligns[n]?.v;
+    if (v?.beat_offset != null) app.send({ cmd: 'library_offset', deck: n, offset: v.beat_offset });
   }
 
   function toggleBand(n: number, b: number) {
@@ -683,6 +757,19 @@
               <span class="lib" title="Library entry ({BY[m.by]}); its sections and markers are shown">
                 Library: {e.artist ? e.artist + ' – ' : ''}{e.title}
               </span>
+              {@const al = aligns[n]}
+              {#if al && !al.v && !al.err}
+                <span class="lib off">comparing waveforms…</span>
+              {:else if al?.v?.same}
+                {@const diff = al.v.beat_offset == null ? 0 : al.v.beat_offset - m.beat_offset}
+                <span class="lib ok" title="The player's waveform matches this entry's (score {al.v.score}; {Math.abs(al.v.offset_s) < 0.05 ? 'both start at the same time' : `the entry's audio is ${Math.abs(al.v.offset_s)} s ${al.v.offset_s > 0 ? 'later' : 'earlier'}`}){al.v.beat_phase != null && Math.abs(al.v.beat_phase) > 0.2 ? `. The two beat grids are ${al.v.beat_phase} beats apart: check the grid of one of them.` : ''}">✓ same waveform</span>
+                {#if diff}
+                  <button class="mini" onclick={() => applyAlign(n)}
+                    title="By the waveforms, the entry's sections sit {Math.abs(diff)} beat{Math.abs(diff) === 1 ? '' : 's'} {diff > 0 ? 'later' : 'earlier'} on this track: move them there">Align {diff > 0 ? '+' : ''}{diff} beat{Math.abs(diff) === 1 ? '' : 's'}</button>
+                {/if}
+              {:else if al?.v}
+                <span class="lib warn" title="The player's waveform doesn't look like this entry's (score {al.v.score}, same recording from {SAME}): probably another track or another mix">⚠ different waveform</span>
+              {/if}
               {#if m.by === 'source' && linkable(n)}
                 <button class="mini" onclick={() => unlink(n)} title="This track is not that library entry">Unlink</button>
               {/if}
@@ -762,11 +849,13 @@
 
 <style>
   .decks-tab { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
-  .decks-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .decks-head { display: flex; align-items: center; gap: 10px; }
+  .decks-head > :not(.help) { flex: none; }
   .decks-head h2 { margin: 0; font-size: 15px; color: var(--text); font-family: var(--font-head); text-transform: var(--head-case); letter-spacing: var(--label-ls); }
   .status { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--control); color: var(--muted); font-size: 12px; }
   .status.on { background: var(--ok-bg); color: var(--ok-text); }
-  .help { margin-left: auto; color: var(--faint); font-size: 12px; }
+  .help { flex: 0 1 auto; min-width: 200px; max-width: 640px; margin-left: auto; padding: 3px 8px; border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm); background: var(--surface); color: var(--faint); font-size: 11px; line-height: 1.35; }
   .btn { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: var(--radius-pill); cursor: pointer; background: var(--control); color: var(--text-2); border: 1px solid var(--line-strong); }
   .btn.active { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-line); }
   .off-note { margin: 0; color: var(--muted); font-size: 13px; max-width: 760px; }
@@ -824,6 +913,8 @@
   .note .txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .note .lib { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
   .note .lib.off { color: var(--faint); }
+  .note .lib.ok { color: var(--ok-text); flex: none; }
+  .note .lib.warn { color: var(--err-text); flex: none; }
   .mini { font: inherit; font-size: 11px; padding: 1px 8px; border-radius: var(--radius-pill); cursor: pointer; background: var(--control); color: var(--text-2); border: 1px solid var(--line-strong); flex: none; }
   .mini.active { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-line); }
   .mini:disabled { opacity: .5; cursor: default; }
