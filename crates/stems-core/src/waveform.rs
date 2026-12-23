@@ -164,7 +164,7 @@ impl Waveform {
         let body = b.get(HEADER..HEADER + n * 3).ok_or(WaveformError::Short)?;
         Ok(Self {
             step_s,
-            frames: body.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            frames: body.as_chunks::<3>().0.to_vec(),
         })
     }
 }

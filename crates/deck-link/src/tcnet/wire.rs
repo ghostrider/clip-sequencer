@@ -292,7 +292,9 @@ pub fn decode_text(b: &[u8], major: u8, minor: u8) -> String {
     let looks_be = b.len() > 1 && b[0] == 0 && b[1] != 0;
     let s = if looks_be || utf16 || looks_le {
         let units: Vec<u16> = b
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 if looks_be {
                     u16::from_be_bytes([c[0], c[1]])
@@ -360,7 +362,9 @@ pub struct GridBeat {
 }
 
 pub fn decode_beat_grid(d: &[u8]) -> Vec<GridBeat> {
-    d.chunks_exact(8)
+    d.as_chunks::<8>()
+        .0
+        .iter()
         .filter_map(|e| {
             let (beat, kind, ms) = (u16le(e, 0), e[2], u32le(e, 4));
             (beat != 0 || kind != 0 || ms != 0).then_some(GridBeat {
@@ -374,7 +378,7 @@ pub fn decode_beat_grid(d: &[u8]) -> Vec<GridBeat> {
 
 /// Waveform: pairs of bar level and bar colour ("odd bytes are levels, even bytes colours", counted from 1).
 pub fn decode_wave(d: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    d.chunks_exact(2).map(|p| (p[0], p[1])).unzip()
+    d.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).unzip()
 }
 
 #[cfg(test)]

@@ -31,7 +31,9 @@ pub fn read_str(b: &[u8], o: usize) -> Option<(String, usize)> {
     let n = rd_u32(b, o)? as usize;
     let s = b.get(o + 4..o + 4 + n)?;
     let units: Vec<u16> = s
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_be_bytes([c[0], c[1]]))
         .collect();
     Some((String::from_utf16_lossy(&units), o + 4 + n))
