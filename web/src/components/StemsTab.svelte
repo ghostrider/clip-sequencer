@@ -6,7 +6,7 @@
 
 <div class="stems">
   <div class="stems-head">
-    <h2>Stems</h2>
+    <h2>Stems (Experimental)</h2>
     <span class="stems-info">Per-stem control signals from the DJ output · work in progress</span>
   </div>
   <ul class="stem-list" aria-label="Pseudo-stems">
