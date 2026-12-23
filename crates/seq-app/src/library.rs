@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use deck_link::DeckState;
 use serde::Serialize;
+use stems_core::waveform::Waveform;
 use tokio::sync::{mpsc, watch};
-use track_lib::{DeckTrack, Detected, Entry, Labels, Match, Section, Source};
+use track_lib::{align, DeckTrack, Detected, Entry, Labels, Match, Section, Source};
 use uuid::Uuid;
 
 /// At most this many entries.
@@ -73,6 +74,21 @@ pub struct DeckMatch {
     pub by: &'static str,
     /// Entry beat = the deck's beat + this.
     pub beat_offset: i64,
+}
+
+/// `/api/library/align`: an entry compared with a deck's track (`track_lib::align`).
+#[derive(Debug, Clone, Serialize)]
+pub struct AlignView {
+    /// Score at least `track_lib::align::SAME_TRACK`: the same recording.
+    pub same: bool,
+    /// The entry's time = the deck track's time + this.
+    pub offset_s: f64,
+    pub score: f64,
+    pub margin: f64,
+    /// The deck source's beat offset that puts the entry's grid on the deck's (None without an entry grid).
+    pub beat_offset: Option<i64>,
+    /// How far the grids are apart beyond whole beats (−0.5..0.5).
+    pub beat_phase: Option<f64>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -392,6 +408,7 @@ impl Library {
         }
         let _ = self.writer.send(Write::Entry(id));
         self.bump();
+        self.make_waveform(id);
         Ok(true)
     }
 
@@ -406,6 +423,78 @@ impl Library {
     /// Where an entry's `detected.json` is (it may not exist).
     pub fn detected_path(&self, id: Uuid) -> PathBuf {
         self.dir.join(id.to_string()).join("detected.json")
+    }
+
+    /// Where an entry's `waveform.bin` is (it may not exist).
+    pub fn waveform_path(&self, id: Uuid) -> PathBuf {
+        self.dir.join(id.to_string()).join("waveform.bin")
+    }
+
+    /// The entry's `waveform.bin` (`stems_core::waveform`): read, or made from its WAV and stored when missing
+    /// (entries imported before it existed get it on first use). Blocking.
+    pub fn waveform(&self, id: Uuid) -> Result<Vec<u8>, String> {
+        let path = self.waveform_path(id);
+        if let Ok(b) = std::fs::read(&path) {
+            if Waveform::from_bytes(&b).is_ok() {
+                return Ok(b);
+            }
+        }
+        let wav = self.audio_path(id).ok_or("the entry has no audio file")?;
+        let (mono, sr) = read_mono(&wav)?;
+        let bytes = Waveform::compute(&mono, sr).to_bytes();
+        if self.get(id).is_some() {
+            // Not when the entry was deleted meanwhile (a folder without entry.json).
+            std::fs::create_dir_all(self.dir.join(id.to_string()))
+                .and_then(|_| crate::luts::write_atomic(&path, &bytes))
+                .map_err(|e| format!("waveform.bin: {e}"))?;
+        }
+        Ok(bytes)
+    }
+
+    fn make_waveform(&self, id: Uuid) {
+        if let Err(e) = self.waveform(id) {
+            log::warn!("library entry {id}: no waveform: {e}");
+        }
+    }
+
+    /// Compares a deck's track (the player's overview) with the entry's waveform: are they the same recording, how
+    /// far apart in time, and which beat offset puts the entry's grid on the deck's. Blocking.
+    pub fn align(&self, id: Uuid, track: &deck_link::TrackInfo) -> Result<AlignView, String> {
+        let entry = self.get(id).ok_or("no such entry")?;
+        let ov = track
+            .overview
+            .as_ref()
+            .ok_or("the player has no waveform of this track")?;
+        let bytes = self.waveform(id)?;
+        let own = Waveform::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let a = align::align(
+            align::DeviceWave {
+                values: &ov.values,
+                bands: ov.bands.len().max(1),
+                seconds_per_point: ov.seconds_per_point,
+            },
+            align::OwnWave {
+                frames: &own.frames,
+                step_s: own.step_s as f64,
+            },
+        )
+        .ok_or("the waveforms are too short to compare")?;
+        let markers: Vec<(f64, f64)> = track
+            .grid
+            .iter()
+            .flat_map(|g| g.markers.iter().map(|m| (m.seconds, m.beat as f64)))
+            .collect();
+        let beats = entry
+            .grid
+            .and_then(|g| align::beat_offset(&markers, track.length_s, g, a.offset_s));
+        Ok(AlignView {
+            same: a.score >= align::SAME_TRACK,
+            offset_s: a.offset_s,
+            score: (a.score * 1000.0).round() / 1000.0,
+            margin: (a.margin * 1000.0).round() / 1000.0,
+            beat_offset: beats.map(|b| b.0),
+            beat_phase: beats.map(|b| (b.1 * 1000.0).round() / 1000.0),
+        })
     }
 
     /// Adds a WAV file as a new entry (names from the file name, no grid until it is analysed). A file whose audio is
@@ -455,6 +544,7 @@ impl Library {
         });
         let id = e.id;
         self.save(e).map_err(|e| e.to_string())?;
+        self.make_waveform(id);
         Ok((id, true))
     }
 
@@ -901,6 +991,15 @@ mod tests {
             ("Five Seven", "Move", None)
         );
         assert!((e.duration_s - 12.0).abs() < 0.01);
+        // The waveform is made with the entry: 12 s in frames of 221 samples (~10 ms).
+        let w = Waveform::from_bytes(&std::fs::read(lib.waveform_path(id)).unwrap()).unwrap();
+        assert_eq!(w.frames.len(), (12.0 * 22050.0 / 221.0_f64).ceil() as usize);
+        assert!((w.duration_s() - 12.0).abs() < 0.011);
+        assert!(
+            w.frames.iter().any(|f| f[0] > 100),
+            "the kicks are in the bass"
+        );
+        assert_eq!(lib.waveform(id).unwrap(), w.to_bytes());
         assert!(
             lib.analyse(id, None).unwrap_err().contains("BPM"),
             "no grid, no tempo: refused"

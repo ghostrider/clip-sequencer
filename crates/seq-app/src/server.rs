@@ -134,6 +134,8 @@ pub fn router(ctx: ServerCtx) -> Router {
         .route("/api/library/entry", get(library_entry))
         .route("/api/library/detected", get(library_detected))
         .route("/api/library/audio", get(library_audio))
+        .route("/api/library/waveform", get(library_waveform))
+        .route("/api/library/align", get(library_align))
         .route("/thumbs/clip/{file}", get(clip_thumb))
         .route("/thumbs/seq/{file}", get(seq_thumb))
         .route("/plugin/v1/view.txt", get(plugin_view))
@@ -924,6 +926,47 @@ async fn library_entry(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuer
     match ctx.library.get(q.id) {
         Some(e) => ([(header::CACHE_CONTROL, "no-store")], axum::Json(e)).into_response(),
         None => (StatusCode::NOT_FOUND, "no such entry").into_response(),
+    }
+}
+
+/// An entry's `waveform.bin` (made from its WAV on first use), or 404 when it has no audio.
+async fn library_waveform(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
+    let lib = ctx.library.clone();
+    match tokio::task::spawn_blocking(move || lib.waveform(q.id)).await {
+        Ok(Ok(b)) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            b,
+        )
+            .into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AlignQuery {
+    id: Uuid,
+    /// The deck track's key (as in `/api/decks/track`).
+    key: String,
+}
+
+/// An entry compared with a deck's track: same recording?, time and beat offset (`library::AlignView`).
+async fn library_align(State(ctx): State<ServerCtx>, Query(q): Query<AlignQuery>) -> Response {
+    let Some(track) = ctx.decks.track(&q.key).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            "the player has no analysis of this track",
+        )
+            .into_response();
+    };
+    let lib = ctx.library.clone();
+    match tokio::task::spawn_blocking(move || lib.align(q.id, &track)).await {
+        Ok(Ok(v)) => ([(header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
