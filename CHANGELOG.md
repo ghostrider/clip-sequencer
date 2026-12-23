@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   waveform.
 - **Library tab** (Ctrl+6): the stem tagger inside the app. Add WAV files, analyse them (beat grid, kicks, snares,
   structure), fix kicks and snares, mark sections, breaks, kick patterns and markers while listening with clicks.
+- **Stems (Experimental)** tab (Ctrl+4), right of Library: a placeholder for per-stem control signals from the DJ
+  output (kick, snare, hats, bass, …). It does nothing yet.
+- **Waveform check** in the Decks tab: a library track is compared with the player's waveform ("✓ same waveform"),
+  **Align** puts its sections on the right beats, and a deck whose player sends no waveform shows the library's.
 
 ## [0.5.0] - 2026-11-27
 

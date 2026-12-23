@@ -403,7 +403,8 @@ Today the UI server answers only on `127.0.0.1` (SPEC §12.2). Let another compu
 Live HPSS analysis of the DJ output (booth or master out into an audio interface) gives per-stem control signals
 (kick, snare/clap, hats, bass, melodic, vocal presence, texture), sent to Resolume over OSC. Only numbers, never
 audio, so it works with Tidal, Beatport streaming or files alike. Design doc: "Real-time HPSS stem analyser for VJ
-control" (2026-12-19). The UI is open; the tab is a placeholder until the engine is in.
+control" (2026-12-19). The UI is open; the tab is a placeholder until the engine is in. It is named
+"Stems (Experimental)" and sits right of Library, before Console (2026-12-23); drop "(Experimental)" when M30 is done.
 - **Code:** DSP in a new pure crate `stems-core` (no IO, no clock, like `lut-core`); audio input, threads and OSC in
   `seq-app`, off the engine task (nothing on the sequencer's timing path may wait for it).
 - **Later:** per-track feature cache keyed by track ID from a deck adapter (StageLinQ, Pro DJ Link), replayed by
@@ -431,12 +432,15 @@ Tasks:
 - [x] Beat gate in `stems-core` (2026-12-20): kick triggers only near a beat, off by default (`FeatureParams::beat_gate`, `StemAnalyser::set_beat_gate` / `set_beat_grid`). On five real tracks kick precision 0.42 → 0.95 at the same recall (with the fitted grid standing in for the clock).
 - [ ] Beat gate in the app: grid from the MIDI clock (mapped to audio time, with a latency offset), on/off toggle in the Stems tab.
 - [x] Stem tagger (2026-12-20, dev tool, `tools/stem-tagger`): browser page + local server; tags kicks, snares and breaks as overrides on top of the auto annotation (`tune … detected`). File format in its README.
-- [ ] Track library in the app: import tracks, auto-annotate (stems + tempo + triggers), manual overrides on top (same format as the tagger). Scoring over the library replaces `grid.txt`. Decide scope and place (Stems tab or own view) first.
-- [ ] Waveform sidecar at import (requested by Uli 2026-12-20): 3-band waveform (bass, mids, highs; the tagger's
+- [x] Track library in the app: done in M33 (Library tab, `library_add_file` / `library_analyse`). Left for the tuning
+      above: scoring over the library instead of `grid.txt`.
+- [x] Waveform sidecar at import (done in M33 as `<entry>/waveform.bin`, 10 ms frames, no separate overview: the
+      UI derives it) (requested by Uli 2026-12-20): 3-band waveform (bass, mids, highs; the tagger's
       colours), one byte per band per 10 ms (~90 KB for 5 min) plus a coarse overview (~1000 points), in a small
       binary file `<name>.wave.bin` (header: version, rate, step, bands). Computed in `stems-core` (pure), written by
       the app. For showing the playing track offline later, with grid, structure and kicks drawn on top.
-- [ ] Track key for matching (requested by Uli 2026-12-20): store title, artist, duration and a hash of the decoded
+- [x] Track key for matching (done in M33: audio hash, file name, title + artist + length, and the waveform
+      alignment) (requested by Uli 2026-12-20): store title, artist, duration and a hash of the decoded
       audio per library entry, so a live "track playing" message can be mapped to its entry even when the paths
       differ between the DJ setup and this machine. Acoustic fingerprint (other encodings of the same track) later.
 - [ ] Live check: latency (loopback + 240 fps video), 3 h soak.
@@ -523,9 +527,14 @@ Decks tab first.
       `/api/library/{entry,detected,audio}`. Checked in the browser on scratch data: edits saved with lanes,
       sections round-trip unchanged, pattern applied, break + undo, playback, analyse (1:45 in a debug build),
       add + dedup, entry without grid.
-- [ ] Waveform sidecar at import (`waveform.bin`, for decks without an overview) and alignment of other mixes.
-- [ ] Later: confirm a match and find the alignment by comparing the device's waveform with ours.
-- [ ] Docs: SPEC section, manual page, changelog.
+- [x] Waveform sidecar (2026-12-23, `stems_core::waveform`, SPEC §17): `waveform.bin` at import / add, or on first
+      use; `/api/library/waveform`; the Decks tab draws it when the player sends no waveform.
+- [x] Alignment (2026-12-23, `track_lib::align`, `/api/library/align`): confirms a match and finds the shift and
+      the beat offset from the player's overview and ours; Decks tab: "✓ same waveform" / "⚠ different
+      waveform", **Align ±n beats**. Calibrated offline on 4 tracks with the GO+ overviews: same file 0.96–0.99,
+      other pairings ≤ 0.46 (threshold 0.6); 3.3 s lead-in found exactly. Open: a live check on the GO+ (an
+      unanalysed track for the own-waveform case) and TCNet's single-band waveform against a real player.
+- [x] Docs: SPEC §17, manual (DJ decks: Library tab, alignment), changelog.
 
 ## M14 — In-app update (SPEC §15) — see above, now part of 0.5 with full replacement
 

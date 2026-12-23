@@ -72,10 +72,24 @@ nearest beat. Click a section or marker to select it; drag a section edge (in th
 Everything is saved straight away. A track that is not in the library yet gets a new entry the first time you tag
 it.
 
+Marking a break: **Tag**, label **4 break**, click the overview where the break starts and drag the waveform until
+the bar sits on the middle line, **I**; then the same where it ends, **O**. **M** adds a marker at the drop, with a
+label and a colour. **Back to live** (L) returns to the playhead.
+
+![Marking a break and a marker on a deck](images/decks-tag-break.gif)
+
+Fixing a section: click it in the strip to select it, drag its edge, press a number to change its label.
+**Ctrl+Z** undoes each step; **Esc** deselects.
+
+![Moving a section edge, relabelling it, undoing both](images/decks-tag-edit.gif)
+
 **Auto structure** in the tag bar proposes the sections from the player's waveform: intro, main parts, breaks,
 builds and outro. It replaces the track's sections (markers stay); **Ctrl+Z** brings the old ones back. The
 player's waveform is coarse, so check the result: the boundaries are usually right within a bar or two, the
-labels less often (a build may come out as a break). Fix them with the keys and the mouse as above.
+labels less often (a build may come out as a break). Fix them with the keys and the mouse as above. Below, the
+second half of a break came out as a build: select it and press **4**.
+
+![Auto structure, then one label fixed](images/decks-tag-auto.gif)
 
 ## The Library tab
 
@@ -103,3 +117,14 @@ The toolbar sets the beat grid (BPM and the time of the first beat, nudged by 5 
 detected one), what the kick and snare lanes start from, and **auto structure** drops your sections in favour of
 the detected ones. **Analyse** (below the editor) runs the analysis again, for example after correcting the BPM.
 Tracks that were only seen on a DJ deck have no audio here: tag those in the Decks tab.
+
+## Checking a library track against the player
+
+When a deck plays a track that has audio in the library, the app compares the player's waveform with the
+library's. **✓ same waveform** means it is the same recording; hover it for the details. If the grids of the two
+disagree (the player counts the bars from another beat, or the file has a longer lead-in), an **Align +1 beat**
+(or similar) button appears: it moves the track's sections and markers to where the waveforms put them. **⚠ different
+waveform** means the entry is probably another track or another mix: check it, and **Unlink** it if it is wrong.
+
+If the player sends no waveform of its own, the deck shows the library's waveform instead ("waveform from the
+library").

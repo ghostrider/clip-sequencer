@@ -633,7 +633,9 @@ Single screen, everything controlled from here (no separate live view).
 
 ### 9.1 Top bar
 - The Clip Sequencer logo mark (`logo/cs_logo.png`, decided 2026-11-26), composition name.
-- **View tabs:** Sequencer (Ctrl+1), LUTs (Ctrl+2, §14), Console (Ctrl+3).
+- **View tabs**, left to right: Sequencer (Ctrl+1), LUTs (Ctrl+2, §14), Decks (Ctrl+5, §16), Library (Ctrl+6, §17),
+  Stems (Experimental) (Ctrl+4, M30), Console (Ctrl+3). The shortcuts keep the order the tabs were added in; the View
+  menu lists the tabs in the bar's order. "(Experimental)" stays in the Stems tab's name until M30 is done.
 - **Deck tabs** (see 7.2): selected tab = what is shown; `LIVE` badge = active deck in Resolume.
 - **Stop all** (always visible).
 
@@ -1144,7 +1146,12 @@ One library of tracks, shared by the **Library** tab (the stem tagger, moved int
 - `entry.json`: identity, sources, annotations (written by the app; the user's work).
 - `detected.json`: the automatic annotation (format of the stem tagger's `detected.json`, version 1); regenerated
   any time, never edited.
-- `waveform.bin`: the 3-band waveform made at import (format: with step 6 of M33).
+- `waveform.bin`: the entry's 3-band waveform (`stems_core::waveform`), made from its WAV at import / add, or on
+  first use for older entries. Bass < 200 Hz, mids 200 Hz–4 kHz, highs > 4 kHz (Butterworth, 4th order); per frame
+  the RMS level per band, scaled per track so the 99th percentile is 240 / 110 / 120 (the Denon overview's
+  proportions). Little endian: `SQWF`, u8 version 1, u8 bands 3, u16 0, f32 seconds per frame (10 ms as a whole
+  number of samples: 441 / 44100, 480 / 48000, 221 / 22050), u32 frames, then frames × 3 bytes (bass, mids, highs).
+  About 30 KB per minute.
 The audio stays where it is; the entry stores its path and a hash of its content (a moved file is found again by
 the hash). An entry may have no audio at all (tagged on a DJ player's grid only).
 
@@ -1206,6 +1213,16 @@ Otherwise the deck shows "not in the library" with **Link to library entry…** 
 Decks tab creates an entry without audio (§16). TCNet tracks have no source yet (the media is unknown), so they
 match by rule 3 only and can't be linked.
 
+**Alignment** (`track_lib::align`, M33): a match is checked against the waveforms when the entry has audio and the
+player sends an overview. Our waveform is averaged into the player's columns at every shift within ±30 s (20 ms
+steps, then 10 ms), and the log band levels are correlated (Pearson, averaged over the bands; a single-band player
+such as TCNet is compared with our loudest band). Score ≥ 0.6: the same recording; the shift says how far apart
+the two files are in time. With both grids that gives the deck source's beat offset (median over the deck's
+beats of entry beat at deck time + shift, minus the deck beat), and how far the grids are apart beyond whole
+beats. Measured on 4 tracks against the GO+: the same file scores 0.96–0.99, every other pairing ≤ 0.46; with 3.3 s
+cut off our audio the shift comes out as −3.30 s and the beat offset unchanged; about 0.2 s per comparison
+(release build). The single-band (TCNet) case is not checked against a real player.
+
 **Storage and protocol (§9.6)**
 - Loaded at start (invalid entries are skipped with a warning); written by one writer task (temp file + rename).
   Deleting an entry moves its folder to `library/.trash/`; nothing is wiped. At most 5000 entries.
@@ -1228,11 +1245,19 @@ match by rule 3 only and can't be linked.
   (`detected.json`, 404 if not analysed), `/api/library/audio?id=` (the entry's first WAV source; only paths
   stored in the entry and only `.wav`, else 403). The `library` message has `detected_rev` per entry, bumped
   by every analysis, so the tab reloads `detected.json`.
+- `/api/library/waveform?id=`: `waveform.bin` (made on first use; 404 without audio). `/api/library/align?id=&key=`:
+  the entry compared with the deck track `key` (`{same, offset_s, score, margin, beat_offset, beat_phase}`, 404
+  when either side has no waveform). Both run on the blocking pool; nothing is kept on the server.
 - Decks tab: per deck the matched entry's sections as a strip under the waveform (zoom view and overview, label
   colours as in the tagger) and its markers as lines; the note row says "Library: <artist – title>" with
   **Unlink**, or "not in the library" with **Link…** (search by title and artist, prefilled with the title; a
   folder field to import tagger files). Linking also stores the deck's current bar shift as the offset; later
   **bars ◀ ▶** changes the offset of the matched entry instead of the deck's local shift.
+- Decks tab, alignment: for a matched entry with audio the note row adds "✓ same waveform" (tooltip: score,
+  shift, and a warning when the grids are more than 0.2 beats apart) or "⚠ different waveform"; when the
+  waveforms put the entry's grid elsewhere than the stored offset, **Align ±n beats** sets it (`library_offset`).
+  A deck whose player sends no waveform draws the entry's own (overview and detail, placed by both grids and the
+  offset) and says "waveform from the library".
 - Library tab (Ctrl+6, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
   with audio / seen on a deck; status, source kinds and the section strip per entry; import a tagger folder; add
   a WAV with an optional BPM), the selected entry on the right. With audio it is the stem tagger moved into the
