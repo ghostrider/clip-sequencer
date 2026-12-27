@@ -2295,6 +2295,136 @@ async fn theme_settings_are_saved_and_sent_to_every_ui() {
     app.shutdown().await;
 }
 
+// ---- Beat indicator (SPEC §9.5) ----
+
+#[tokio::test]
+async fn beat_indicator_counts_16_beats_from_the_bar_phase() {
+    let h = harness().await;
+    assert_eq!(h.runtime(|_| true).await.clock.beat, None, "no clock yet");
+    h.ticks(1);
+    h.runtime(|r| r.clock.beat == Some(1)).await;
+    h.ticks(23);
+    h.ticks(1);
+    h.runtime(|r| r.clock.beat == Some(2)).await;
+    h.ticks(14 * 24);
+    h.runtime(|r| r.clock.beat == Some(16)).await;
+    h.ticks(24);
+    h.runtime(|r| r.clock.beat == Some(1)).await;
+    // MIDI Start in the middle: the next tick is beat 1 again.
+    h.ticks(5 * 24);
+    h.runtime(|r| r.clock.beat == Some(6)).await;
+    h.clock
+        .send(ClockEvent::Msg {
+            msg: ClockMsg::Start,
+            at: Instant::now(),
+        })
+        .unwrap();
+    h.ticks(1);
+    h.runtime(|r| r.clock.beat == Some(1)).await;
+    // The clock stops: nothing is shown.
+    h.runtime(|r| !r.clock.running && r.clock.beat.is_none())
+        .await;
+    h.app.shutdown().await;
+}
+
+// ---- The DJ decks as clock (SPEC §18) ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_decks_drive_the_sequencer_and_resync_resolume() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let mock = start_mock(MockConfig::default()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app::start(AppConfig {
+        resolume: ResolumeAddr {
+            host: "127.0.0.1".into(),
+            rest_port: mock.rest_addr.port(),
+            osc_port: mock.osc_addr.port(),
+        },
+        storage: Storage::new(dir.path()),
+        engine: EngineConfig::default(),
+        clock: ClockSource::None,
+        debounce: DebounceConfig::default(),
+        ui: Some(std::net::TcpListener::bind("127.0.0.1:0").unwrap()),
+        shell: None,
+        quit: None,
+        ffgl_dir: None,
+    })
+    .unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/ws", app.ui_addr.unwrap()))
+        .await
+        .unwrap();
+    for m in [
+        json!({"cmd": "set_clock_shift", "source": "decks", "ms": 120}),
+        json!({"cmd": "set_clock_outputs", "outputs": {"link": false, "midi": [], "resync": true}}),
+        json!({"cmd": "set_clock_deck", "deck": 2}),
+        json!({"cmd": "set_clock_source", "source": "decks"}),
+    ] {
+        ws.send(Message::Text(m.to_string().into())).await.unwrap();
+    }
+    let mut rt = app.outputs.runtime.clone();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        rt.wait_for(|r| r.clock.source == ClockSourceKind::Decks),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    // Deck 1 plays too, but deck 2 was chosen: 240 BPM from beat 10.
+    let t0 = Instant::now();
+    let mut beats = Vec::new();
+    while t0.elapsed() < Duration::from_millis(3500) {
+        let at = Instant::now();
+        for (deck, from) in [(1, 0.7), (2, 10.0)] {
+            app.beat.observe(
+                deck,
+                Some(beat_clock::Observation {
+                    beat: from + (at - t0).as_secs_f64() * 4.0,
+                    shift: 0,
+                    bpm: 240.0,
+                    at,
+                    exact: false,
+                }),
+            );
+        }
+        let c = rt.borrow().clock.clone();
+        if beats.last() != Some(&c.beat) {
+            beats.push(c.beat);
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    // From the first bar start (beat 12 of the track = the 13th of 16), then on.
+    let shown: Vec<u8> = beats.into_iter().flatten().collect();
+    assert_eq!(shown[..6], [13, 14, 15, 16, 1, 2], "{shown:?}");
+    let c = rt.borrow().clock.clone();
+    assert!(c.running && c.bar_synced && c.connected);
+    let bpm = c.bpm.unwrap();
+    assert!((bpm - 240.0).abs() < 4.0, "{bpm}");
+    // One Resync, on the first beat of 16.
+    let resync = "/composition/tempocontroller/resync".to_owned();
+    let log: Vec<_> = mock
+        .osc_log()
+        .into_iter()
+        .map(|r| (r.addr, r.args))
+        .collect();
+    assert_eq!(log, vec![(resync.clone(), vec![1]), (resync, vec![0])]);
+
+    let s = seq_app::settings::Settings::load(dir.path());
+    assert_eq!(s.clock_source, ClockSourceKind::Decks);
+    assert_eq!((s.clock_deck, s.clock_shift_ms.decks), (Some(2), 120));
+    assert!(s.clock_out.resync);
+
+    // The decks stop: the sequences freeze, nothing is made up.
+    app.beat.observe(1, None);
+    app.beat.observe(2, None);
+    tokio::time::timeout(Duration::from_secs(5), rt.wait_for(|r| !r.clock.running))
+        .await
+        .unwrap()
+        .unwrap();
+    app.shutdown().await;
+}
+
 // ---- Resolume tempo as clock (SPEC §3.1) ----
 
 fn resolume_clock_ready(r: &RuntimeState) -> bool {

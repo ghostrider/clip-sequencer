@@ -64,7 +64,30 @@ pub struct ServerCtx {
     pub decks: Arc<deck_link::DeckHub>,
     /// Track library (SPEC §17): every UI gets it (`library`), and the `decks` message says which entry each deck
     /// plays.
+    /// Bar shifts of deck tracks that are not in the library.
+    pub deck_shifts: Arc<crate::deck_clock::DeckShifts>,
+    /// The clock and its outputs (SPEC §18): every UI gets its state (`clock_out`).
+    pub beat: Arc<beat_clock::BeatClock>,
+    pub clock_out: Arc<watch::Sender<ClockOut>>,
     pub library: Arc<crate::library::Library>,
+}
+
+/// The clock settings besides the source, as sent to every UI with the clock's state (`clock_out`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ClockOut {
+    pub deck: Option<u8>,
+    pub shift_ms: crate::settings::ClockShifts,
+    pub outputs: crate::settings::ClockOutputs,
+}
+
+impl From<&Settings> for ClockOut {
+    fn from(s: &Settings) -> Self {
+        Self {
+            deck: s.clock_deck,
+            shift_ms: s.clock_shift_ms,
+            outputs: s.clock_out.clone(),
+        }
+    }
 }
 
 /// The UI part of the settings, as sent to every UI (`appearance` message): theme, the editor's guide lines
@@ -444,6 +467,28 @@ enum ClientMsg {
     SetClockSource {
         source: crate::settings::ClockSourceKind,
     },
+    /// Deck clock: lead with this deck (`null`: the dominant one); saved in the settings (SPEC §18).
+    SetClockDeck {
+        deck: Option<u8>,
+    },
+    /// How far the clock goes out ahead of a source; saved per source.
+    SetClockShift {
+        source: crate::settings::ClockSourceKind,
+        ms: i32,
+    },
+    /// Where the clock goes besides the sequencer; saved.
+    SetClockOutputs {
+        outputs: crate::settings::ClockOutputs,
+    },
+    /// Decks tab: the bar shift of the track on `deck` (one that is not in the library).
+    DeckShift {
+        deck: u8,
+        shift: i64,
+    },
+    /// Bar shifts an older version kept in the browser, by track key.
+    ImportDeckShifts {
+        shifts: std::collections::BTreeMap<String, i64>,
+    },
     /// Preferences: use this theme (`null` = the default); saved in the settings.
     SetTheme {
         id: Option<String>,
@@ -577,6 +622,9 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
         (ctx.decks.status(), ctx.decks.decks(), ctx.decks.source());
     let mut library = ctx.library.subscribe();
     let lib = ctx.library.clone();
+    let (mut beat_view, mut clock_out) = (ctx.beat.view(), ctx.clock_out.subscribe());
+    let mut shift_changes = ctx.deck_shifts.subscribe();
+    let deck_shifts = ctx.deck_shifts.clone();
     let mut deck_positions: Option<watch::Receiver<DeckPositions>> = None;
     let mut deck_tick = tokio::time::interval(DECK_POSITIONS);
     deck_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -601,11 +649,18 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
             library.borrow_and_update();
             msg("library", &lib.view())
         },
-        decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+        decks_msg(
+            &mut deck_status,
+            &mut deck_states,
+            &mut deck_source,
+            &lib,
+            &deck_shifts,
+        ),
         {
             luts.borrow_and_update();
             msg("luts", &ctx.luts.view())
         },
+        clock_out_msg(&mut beat_view, &mut clock_out),
     ];
     for m in first {
         if socket.send(m).await.is_err() {
@@ -631,15 +686,15 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                 Err(_) => return,
             },
             r = deck_status.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
                 Err(_) => return,
             },
             r = deck_states.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
                 Err(_) => return,
             },
             r = deck_source.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
                 Err(_) => return,
             },
             _ = deck_tick.tick(), if deck_positions.is_some() => {
@@ -665,7 +720,22 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                     if socket.send(msg("library", &lib.view())).await.is_err() {
                         return;
                     }
-                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib)
+                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts)
+                }
+                Err(_) => return,
+            },
+            r = beat_view.changed() => match r {
+                Ok(()) => clock_out_msg(&mut beat_view, &mut clock_out),
+                Err(_) => return,
+            },
+            r = clock_out.changed() => match r {
+                Ok(()) => clock_out_msg(&mut beat_view, &mut clock_out),
+                Err(_) => return,
+            },
+            r = shift_changes.changed() => match r {
+                Ok(()) => {
+                    shift_changes.borrow_and_update();
+                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts)
                 }
                 Err(_) => return,
             },
@@ -709,6 +779,16 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::LibraryAddFile { .. }),
                     ) => {
                         library_command(&ctx, cmd);
+                        continue;
+                    }
+                    Ok(
+                        cmd @ (ClientMsg::SetClockDeck { .. }
+                        | ClientMsg::SetClockShift { .. }
+                        | ClientMsg::SetClockOutputs { .. }
+                        | ClientMsg::DeckShift { .. }
+                        | ClientMsg::ImportDeckShifts { .. }),
+                    ) => {
+                        clock_command(&ctx, cmd).await;
                         continue;
                     }
                     Ok(ClientMsg::SetDeckSource { source }) => {
@@ -779,15 +859,93 @@ type DeckPositions = std::collections::BTreeMap<u8, deck_link::DeckPosition>;
 /// Playheads go to a UI showing the Decks tab at most this often (it interpolates between them).
 const DECK_POSITIONS: Duration = Duration::from_millis(50);
 
+/// The `clock_out` message: the clock's state and its settings.
+fn clock_out_msg(
+    view: &mut watch::Receiver<beat_clock::View>,
+    settings: &mut watch::Receiver<ClockOut>,
+) -> Message {
+    msg(
+        "clock_out",
+        &json!({"state": *view.borrow_and_update(), "settings": *settings.borrow_and_update()}),
+    )
+}
+
+/// Clock settings and bar shifts: applied at once, saved off the async workers.
+async fn clock_command(ctx: &ServerCtx, cmd: ClientMsg) {
+    let dir = ctx.data_dir.clone();
+    let shifts = ctx.deck_shifts.clone();
+    let track = |n: u8| {
+        ctx.decks
+            .decks()
+            .borrow()
+            .get(&n)
+            .and_then(|d| d.track_key.clone())
+    };
+    let key = match &cmd {
+        ClientMsg::DeckShift { deck, .. } => track(*deck),
+        _ => None,
+    };
+    let saved = tokio::task::spawn_blocking(move || -> std::io::Result<Option<Settings>> {
+        match cmd {
+            ClientMsg::DeckShift { shift, .. } => {
+                if let Some(k) = key {
+                    shifts.set(&k, shift)?;
+                }
+                Ok(None)
+            }
+            ClientMsg::ImportDeckShifts { shifts: old } => {
+                shifts.import(old)?;
+                Ok(None)
+            }
+            cmd => Settings::update::<std::io::Error>(&dir, |s| {
+                match cmd {
+                    ClientMsg::SetClockDeck { deck } => s.clock_deck = deck,
+                    ClientMsg::SetClockShift { source, ms } => s.clock_shift_ms.set(source, ms),
+                    ClientMsg::SetClockOutputs { outputs } => s.clock_out = outputs,
+                    _ => {}
+                }
+                Ok(())
+            })
+            .map(Some),
+        }
+    })
+    .await;
+    match saved {
+        Ok(Ok(Some(s))) => {
+            ctx.beat.configure(|c| {
+                c.deck = s.clock_deck;
+                c.shift_ms = match c.source {
+                    beat_clock::Source::Midi => s.clock_shift_ms.midi,
+                    beat_clock::Source::Resolume => s.clock_shift_ms.resolume,
+                    beat_clock::Source::Decks => s.clock_shift_ms.decks,
+                };
+                c.link = s.clock_out.link;
+                c.midi_out = s.clock_out.midi.clone();
+                c.resync = s.clock_out.resync;
+            });
+            ctx.clock_out.send_replace(ClockOut::from(&s));
+        }
+        Ok(Ok(None)) => {}
+        Ok(Err(e)) => {
+            let _ = ctx.commands.send(EngineCommand::Notice(format!(
+                "Clock: could not save the settings: {e}"
+            )));
+        }
+        Err(e) => log::warn!("clock settings: {e}"),
+    }
+}
+
 /// The `decks` message: the source, its status, every deck's state and which library entry each deck plays.
 fn decks_msg(
     status: &mut watch::Receiver<deck_link::Status>,
     decks: &mut watch::Receiver<std::collections::BTreeMap<u8, deck_link::DeckState>>,
     source: &mut watch::Receiver<deck_link::SourceKind>,
     library: &crate::library::Library,
+    shifts: &crate::deck_clock::DeckShifts,
 ) -> Message {
     let all = decks.borrow_and_update().clone();
     let matches = library.matches(&all);
+    let shifts = shifts.of(&all, &matches);
     let decks: Vec<_> = all.into_values().collect();
     msg(
         "decks",
@@ -796,6 +954,7 @@ fn decks_msg(
             "status": *status.borrow_and_update(),
             "decks": decks,
             "matches": matches,
+            "shifts": shifts,
         }),
     )
 }
@@ -1042,12 +1201,17 @@ async fn next_log(
     }
 }
 
-/// Preferences: the MIDI inputs on this machine and the port the clock listens to.
+/// Preferences: the MIDI inputs and outputs on this machine and the port the clock listens to.
 async fn midi_ports(State(ctx): State<ServerCtx>) -> Response {
+    let outputs = tokio::task::spawn_blocking(beat_clock::list_output_ports).await;
+    let outputs = outputs.ok().and_then(Result::ok).unwrap_or_default();
     let ports = tokio::task::spawn_blocking(clock_in::list_ports).await;
     let selected = ctx.runtime.borrow().clock.port.clone();
     match ports {
-        Ok(Ok(ports)) => axum::Json(json!({"ports": ports, "selected": selected})).into_response(),
+        Ok(Ok(ports)) => {
+            axum::Json(json!({"ports": ports, "selected": selected, "outputs": outputs}))
+                .into_response()
+        }
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -1137,6 +1301,11 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::LogUnsubscribe
         | ClientMsg::DecksSubscribe
         | ClientMsg::DecksUnsubscribe
+        | ClientMsg::SetClockDeck { .. }
+        | ClientMsg::SetClockShift { .. }
+        | ClientMsg::SetClockOutputs { .. }
+        | ClientMsg::DeckShift { .. }
+        | ClientMsg::ImportDeckShifts { .. }
         | ClientMsg::SetDeckSource { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();

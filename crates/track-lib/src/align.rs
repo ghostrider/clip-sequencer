@@ -175,7 +175,7 @@ pub fn beat_at(markers: &[(f64, f64)], t: f64) -> Option<f64> {
         .position(|w| t < w[1].0)
         .unwrap_or(markers.len() - 2);
     let (a, b) = (markers[i], markers[i + 1]);
-    (b.0 > a.0).then(|| a.1 + (t - a.0) * (b.1 - a.1) / (b.0 - a.0))
+    (b.0 > a.0).then_some(a.1 + (t - a.0) * (b.1 - a.1) / (b.0 - a.0))
 }
 
 /// The beat offset that puts the entry's grid on the deck's (entry beat = deck beat + offset) for two recordings

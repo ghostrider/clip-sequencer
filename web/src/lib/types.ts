@@ -274,7 +274,7 @@ export interface RunView {
 }
 
 /** Where the clock comes from (SPEC §3, §3.1). */
-export type ClockSource = 'midi' | 'resolume';
+export type ClockSource = 'midi' | 'resolume' | 'decks';
 
 export interface ClockView {
   source: ClockSource;
@@ -290,6 +290,8 @@ export interface ClockView {
   synced: boolean;
   /** The bar phase for quantized starts comes from a MIDI Start or Resync (SPEC §3.2). */
   bar_synced: boolean;
+  /** Beat within 4 bars, 1..16 (beat indicator); null while the clock stands. */
+  beat: number | null;
 }
 
 /** A start waiting for its beat or bar (SPEC §3.2). */
@@ -414,6 +416,11 @@ export type Command =
   | { cmd: 'decks_subscribe' }
   | { cmd: 'decks_unsubscribe' }
   | { cmd: 'set_deck_source'; source: DeckSource }
+  | { cmd: 'set_clock_deck'; deck: number | null }
+  | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
+  | { cmd: 'set_clock_outputs'; outputs: ClockOutputs }
+  | { cmd: 'deck_shift'; deck: number; shift: number }
+  | { cmd: 'import_deck_shifts'; shifts: Record<string, number> }
   | { cmd: 'library_import'; folder: string }
   | { cmd: 'library_save'; entry: LibraryEntry }
   | { cmd: 'library_delete'; id: Uuid }
@@ -435,6 +442,35 @@ export interface DecksView {
   decks: DeckState[];
   /** Which library entry each deck plays (keyed by deck number). */
   matches: Record<string, DeckMatch>;
+  /** Bar lines moved by this many beats, per deck (absent: 0): bar beat = device beat − shift. */
+  shifts: Record<string, number>;
+}
+
+/** Where the clock goes besides the sequencer, all at once if wanted (SPEC §18). */
+export interface ClockOutputs {
+  link: boolean;
+  /** MIDI output ports. */
+  midi: string[];
+  /** Press Resolume's Resync when its 16-beat count is off. */
+  resync: boolean;
+}
+
+/** `clock_out` message: the clock's outputs and the deck it runs on. */
+export interface ClockOutView {
+  state: {
+    /** The deck the clock runs on; null: another source, or it stands still. */
+    deck: number | null;
+    /** The deck that leads; differs from `deck` until its next bar start. */
+    next: number | null;
+    why: 'manual' | 'master' | 'loudest' | 'playing' | null;
+    running: boolean;
+    bpm: number | null;
+    beat: number | null;
+    /** null: Link is off (or not used with this source). */
+    link_peers: number | null;
+    outputs: { port: string; open: boolean; is_input: boolean }[];
+  };
+  settings: { deck: number | null; shift_ms: Record<ClockSource, number>; outputs: ClockOutputs };
 }
 
 /** A deck's track is this library entry (SPEC §17). */

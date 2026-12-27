@@ -7,6 +7,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **The DJ decks as the clock:** the sequencer follows the beat and the bars of what the DJ plays. **Use as clock**
+  on a deck, or automatically the tempo master, else the loudest deck. It changes over on the first beat of a bar.
+- **Clock outputs**, several at the same time (Preferences → Clock outputs): **Ableton Link** (tempo and the place in
+  16 beats), **MIDI clock** to any MIDI ports (with the song position), and **Resync** in Resolume on beat 1 of 16
+  when its count is off.
+- **Shift per clock source** (−4 to +4 s): sends the clock ahead to make up for a late projector, without a
+  separate clock shifter.
+- **Beat indicator** in the status bar, like Resolume's: the beat in the bar, the bar within 4 bars, and a flash
+  every 16 beats. It follows the sequencer's own bar count.
+
+### Changed
+
+- **Pioneer (TCNet) with two decks:** they are shown one above the other over the full width; decks 3 and 4 appear
+  once they have a track.
+- **bars ◀ ▶** in the Decks tab is remembered by the app instead of the browser, and moves beat 1 for the clock too.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

@@ -1,11 +1,12 @@
 # Setting up the clock
 
 The sequencer moves its sequences forward on a clock of 24 pulses per beat. Without a clock, nothing advances. It
-takes that clock from one of two sources:
+takes that clock from one of three sources:
 
 - **MIDI clock** (the default): it counts the MIDI clock on a MIDI input.
 - **Resolume tempo**: no MIDI needed. The sequencer makes its own clock at Resolume's BPM and follows its Play,
   Pause, Stop and Resync.
+- **DJ decks**: the beat and the bars of what the DJ plays (Denon or Pioneer, [Following the DJ decks](dj-decks.md)).
 
 ## Which one to use
 
@@ -54,13 +55,13 @@ steps agree.
 #### Projector latency
 
 If you delay the clock to make up for projector or LED processor latency, give the sequencer the **same
-shifted clock** as Resolume. The sequencer never compensates latency itself; it triggers on the clock it gets.
+shifted clock** as Resolume. Or let the sequencer do it for both: see [Shift](#shift).
 
 ### Choosing the MIDI input
 
 1. Open **File → Preferences…** (or click the **CLOCK** chip in the status bar at the bottom, or press Ctrl+,).
 2. Under **Clock source**, choose **MIDI clock**.
-3. Pick the input under *MIDI clock input*. **Refresh MIDI inputs** lists the ports again if you just started the
+3. Pick the input under *MIDI clock input*. **Refresh MIDI ports** lists the ports again if you just started the
    source.
 4. Click **Save**.
 
@@ -150,3 +151,28 @@ For both sources:
 - If the clock **stops** for more than two beats, running sequences freeze where they are (no triggers) and the
   chip shows "no clock". When the clock comes back, they continue from that point.
 - MIDI clock: if the port disappears (the source app was restarted), the sequencer reconnects by itself.
+
+## DJ decks
+
+Connect the DJ system in the **Decks** tab, then press **Use as clock** on a deck, or **Use decks as clock** with
+*Auto*: the clock then follows the tempo master, or the loudest deck if the player doesn't name one. It always changes
+over on the first beat of a bar. Running sequences stay on the beat; sequences with a bar start line up with the
+track's bars. If beat 1 is in the wrong place, move it with **bars ◀ ▶**; the clock follows on the next bar.
+
+## Sending the clock on
+
+**Preferences → Clock outputs** sends the clock to other programs and devices, as many as you like at the same time:
+
+- **Ableton Link**: switch Link on in Resolume (or Live) too. It carries the tempo and the place in 16 beats.
+- **Resync in Resolume**: presses Resync on beat 1 of 16 when Resolume's own count is off. Needs OSC input in
+  Resolume. If Link alone keeps Resolume's 16 beats in line, leave it off.
+- **MIDI clock** to the ports you tick. The sequencer doesn't create ports: to reach another program on the same
+  computer, create one with loopMIDI. A port the clock comes in on can't be an output.
+
+Link and Resync are off while the clock comes from Resolume itself.
+
+### Shift
+
+Each source has its own shift in milliseconds. With `200`, everything goes out 200 ms ahead of the music, to make up
+for a projector that is 200 ms late. For the *Resolume tempo* source it applies to the MIDI outputs only. If a separate
+clock shifter already does this, leave it at 0.

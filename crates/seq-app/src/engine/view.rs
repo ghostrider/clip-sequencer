@@ -371,6 +371,8 @@ pub struct ClockView {
     /// The bar phase for quantized starts comes from a MIDI Start or a Resync (SPEC §3.2); false
     /// while it counts from the first tick (`bar phase not synced`).
     pub bar_synced: bool,
+    /// Beat within 4 bars, 1..=16, for the beat indicator (SPEC §9.5); `None` while the clock stands.
+    pub beat: Option<u8>,
 }
 
 /// A start waiting for its boundary (SPEC §3.2).

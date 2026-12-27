@@ -37,6 +37,7 @@ a browser UI. Full concept: `docs/SPEC.md`. Work order: `docs/PLAN.md`.
 ```
 crates/seq-core/        model, serde, clip resolution, scheduler state machine (pure)
 crates/clock-in/        midir input -> ClockEvent (Tick, Start, Stop, Continue)
+crates/beat-clock/      the one clock: MIDI / decks -> sequencer, Link, MIDI outputs (SPEC §18)
 crates/resolume-client/ REST, WebSocket, OSC, composition index
 crates/seq-app/         binary: wiring, engine task, storage, thumbnails, axum UI server
 tools/resolume-probe/   Milestone 0: explores the live API, writes findings

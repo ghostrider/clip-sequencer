@@ -5,6 +5,7 @@ pub mod app;
 pub mod cli;
 pub mod clock_debug;
 pub mod config;
+pub mod deck_clock;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod engine;

@@ -823,10 +823,20 @@ impl Scheduler {
         }
     }
 
+    /// Ticks from bar index 0 to the last tick; `None` before the first tick after a reset.
+    pub fn phase(&self) -> Option<u64> {
+        self.phase
+    }
+
     /// MIDI Start (SPEC §3.2): the next tick is the start of bar index 0. Waiting starts wait for
     /// their boundary counted from there.
     pub fn phase_reset_next_tick(&mut self) {
         self.phase = None;
+    }
+
+    /// The next tick is `ticks` into the bar count (SPEC §18); waiting starts wait for their boundary in it.
+    pub fn phase_set_next_tick(&mut self, ticks: u64) {
+        self.phase = ticks.checked_sub(1);
     }
 
     /// Resync (SPEC §3.1): this moment is the start of bar index 0, the next tick has phase 1.

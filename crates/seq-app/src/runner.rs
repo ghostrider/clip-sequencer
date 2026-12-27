@@ -162,6 +162,9 @@ pub async fn run(
             (ClockSourceKind::Resolume, _) => app::ClockSource::Resolume {
                 midi_port: midi_port.clone(),
             },
+            (ClockSourceKind::Decks, _) => app::ClockSource::Decks {
+                midi_port: midi_port.clone(),
+            },
             (ClockSourceKind::Midi, Some(p)) => app::ClockSource::Midi(p.clone()),
             (ClockSourceKind::Midi, None) => app::ClockSource::None,
         },
@@ -177,6 +180,9 @@ pub async fn run(
 
     // 3. Clock.
     match &midi_port {
+        _ if clock_source == ClockSourceKind::Decks => {
+            report(&progress, 3, "Clock: following the DJ decks", false)
+        }
         _ if clock_source == ClockSourceKind::Resolume => report(
             &progress,
             3,

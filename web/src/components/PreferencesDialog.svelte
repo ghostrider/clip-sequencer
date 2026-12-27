@@ -4,10 +4,11 @@
   // command line still win for the run they are given in.
   import { app } from '../lib/app.svelte';
   import { DEFAULT_THEME_ID } from '../lib/themes';
-  import type { ClockSource } from '../lib/types';
+  import type { ClockOutputs, ClockSource } from '../lib/types';
   import ThemeSettings from './ThemeSettings.svelte';
 
   let ports = $state<string[]>([]);
+  let outputs = $state<string[]>([]);
   let choice = $state<string | null>(null);
   let source = $state<ClockSource>('midi');
   /** The source when the dialog opened: only a change is sent. */
@@ -26,8 +27,9 @@
     try {
       const r = await fetch('/api/midi/ports');
       if (!r.ok) throw new Error(await r.text());
-      const v: { ports: string[]; selected: string | null } = await r.json();
+      const v: { ports: string[]; selected: string | null; outputs: string[] } = await r.json();
       ports = v.ports;
+      outputs = v.outputs;
       // The saved value may be a part of the full port name (like --midi-port).
       const sel = v.selected;
       choice = sel === null ? null : (v.ports.find((p) => p === sel) ?? v.ports.find((p) => p.toLowerCase().includes(sel.toLowerCase())) ?? sel);
@@ -72,6 +74,21 @@
   }
 
   let current = $derived(app.runtime?.clock);
+
+  // Clock outputs and shift (SPEC §18): apply at once, without Save.
+  let out = $derived(app.clockOut?.settings.outputs ?? { link: false, midi: [], resync: false });
+  let outState = $derived(new Map((app.clockOut?.state.outputs ?? []).map((o) => [o.port, o])));
+  let allOutputs = $derived([...new Set([...outputs, ...out.midi])]);
+  let toResolume = $derived(current?.source !== 'resolume');
+  const setOut = (change: Partial<ClockOutputs>) =>
+    app.send({ cmd: 'set_clock_outputs', outputs: { ...$state.snapshot(out), ...change } });
+  const setShift = (s: ClockSource, v: string) =>
+    app.send({ cmd: 'set_clock_shift', source: s, ms: Math.max(-4000, Math.min(4000, Math.round(Number(v) || 0))) });
+  const SHIFTS: { id: ClockSource; label: string; note: string }[] = [
+    { id: 'midi', label: 'MIDI clock', note: '' },
+    { id: 'decks', label: 'DJ decks', note: '' },
+    { id: 'resolume', label: 'Resolume tempo', note: "only the MIDI outputs; the sequencer stays on Resolume's beat" },
+  ];
 </script>
 
 {#if app.prefsOpen}
@@ -82,6 +99,8 @@
       <div class="tabs" role="tablist" aria-label="Preferences">
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'clock'} aria-controls="prefs-clock"
           onclick={() => (app.prefsTab = 'clock')}>Clock</button>
+        <button class="tab" role="tab" aria-selected={app.prefsTab === 'outputs'} aria-controls="prefs-outputs"
+          onclick={() => (app.prefsTab = 'outputs')}>Clock outputs</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'appearance'} aria-controls="prefs-appearance"
           onclick={() => (app.prefsTab = 'appearance')}>Appearance</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'updates'} aria-controls="prefs-updates"
@@ -103,8 +122,20 @@
             <input type="radio" name="clock-source" value="resolume" bind:group={source} />
             <span>Resolume tempo <span class="meta">· no MIDI needed; follows Resolume's BPM, Play, Pause and Stop</span></span>
           </label>
+          <label class="prefs-port">
+            <input type="radio" name="clock-source" value="decks" bind:group={source} />
+            <span>DJ decks <span class="meta">· the beat and the bars of the deck that leads (Denon StageLinQ, Pioneer TCNet)</span></span>
+          </label>
         </div>
-        {#if source === 'resolume'}
+        {#if source === 'decks'}
+          <p class="meta">
+            Connect the DJ system and choose the deck in the <strong>Decks</strong> tab. Auto takes the tempo master, else
+            the loudest deck, and changes over on the first beat of a bar.
+            {#if app.deckLink}Now: {app.deckLink.source === 'off' ? 'no DJ system chosen'
+              : app.deckLink.status.connected ? `connected: ${app.deckLink.status.device ?? ''}` : app.deckLink.status.message}{/if}
+          </p>
+          <div><button class="btn" onclick={() => { save(); app.setTab('decks'); }}>Save and open the Decks tab</button></div>
+        {:else if source === 'resolume'}
           <p class="meta">
             Resolume doesn't report where its beat is, only its tempo. Press <strong>Resync</strong> in Resolume once to
             line the sequencer up with Resolume's beat; a Resync also jumps every playing sequence back to bar 1.
@@ -122,7 +153,7 @@
           {/if}
         </p>
         {/if}
-        {#if source === 'resolume'}
+        {#if source !== 'midi'}
           <!-- The MIDI input list is kept (and saved) for switching back. -->
         {:else if error}
           <p class="prefs-error">{error}</p>
@@ -151,6 +182,47 @@
             {/if}
           </div>
         {/if}
+      </div>
+      <div class="prefs-group" id="prefs-outputs" role="tabpanel" aria-label="Clock outputs" hidden={app.prefsTab !== 'outputs'}>
+        <p class="meta">The clock drives the sequencer and everything switched on here, all at the same time, from whichever
+          source is chosen. These settings apply at once, without Save.</p>
+        <div class="caps">Send the clock to</div>
+        <label class="radio">
+          <input type="checkbox" checked={out.link} onchange={(e) => setOut({ link: (e.currentTarget as HTMLInputElement).checked })} />
+          <span>Ableton Link <span class="meta">· tempo and the place in 16 beats, for Resolume, Live and others on the network
+            {#if app.clockOut?.state.link_peers != null}· {app.clockOut.state.link_peers} connected{:else if out.link && !toResolume}· off while Resolume is the clock{/if}</span></span>
+        </label>
+        <label class="radio">
+          <input type="checkbox" checked={out.resync} onchange={(e) => setOut({ resync: (e.currentTarget as HTMLInputElement).checked })} />
+          <span>Resync in Resolume <span class="meta">· pressed on beat 1 of 16 when Resolume's count is off (over OSC)
+            {#if out.resync && !toResolume}· off while Resolume is the clock{/if}</span></span>
+        </label>
+        <div class="caps">MIDI clock to these ports</div>
+        <div class="prefs-ports" role="group" aria-label="MIDI outputs">
+          {#each allOutputs as p (p)}
+            {@const o = outState.get(p)}
+            <label class="prefs-port">
+              <input type="checkbox" checked={out.midi.includes(p)}
+                onchange={(e) => setOut({ midi: (e.currentTarget as HTMLInputElement).checked ? [...out.midi, p] : out.midi.filter((x) => x !== p) })} />
+              <span class="mono">{p}</span>
+              {#if o?.is_input}<span class="prefs-error">the clock comes in here: not used</span>
+              {:else if o && !o.open}<span class="meta">(not connected now)</span>{/if}
+            </label>
+          {:else}
+            <p class="meta">No MIDI outputs found. Connect a device or create a loopMIDI port, then refresh.</p>
+          {/each}
+        </div>
+        <div class="caps">Shift per source (ms)</div>
+        {#each SHIFTS as s (s.id)}
+          <label class="prefs-shift">
+            <span>{s.label}</span>
+            <input class="num-input mono" type="number" min="-4000" max="4000" step="5" value={app.clockOut?.settings.shift_ms[s.id] ?? 0}
+              onchange={(e) => setShift(s.id, (e.currentTarget as HTMLInputElement).value)} />
+            <span class="meta">{current?.source === s.id ? 'in use' : ''}{s.note ? `${current?.source === s.id ? ' · ' : ''}${s.note}` : ''}</span>
+          </label>
+        {/each}
+        <p class="meta">Positive: everything goes out earlier than the source, for example 200 for a projector that is 200 ms
+          late. Negative: later. A change glides in over some seconds.</p>
       </div>
       <div class="prefs-group" id="prefs-appearance" role="tabpanel" aria-label="Appearance" hidden={app.prefsTab !== 'appearance'}>
         <p class="meta">The theme shows at once; Save keeps it, Cancel goes back. Saved in the app's settings, so the
@@ -197,8 +269,8 @@
       </div>
       </div>
       <div class="actions">
-        {#if app.prefsTab === 'clock' && source === 'midi'}
-          <button class="btn" onclick={load} disabled={loading}>Refresh MIDI inputs</button>
+        {#if app.prefsTab === 'outputs' || (app.prefsTab === 'clock' && source === 'midi')}
+          <button class="btn" onclick={load} disabled={loading}>Refresh MIDI ports</button>
         {/if}
         {#if themeDirty}<span class="meta">Theme changes not saved yet: save them as a theme, or discard them.</span>{/if}
         <div class="spacer"></div>
@@ -219,6 +291,8 @@
   .prefs-port { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
   .prefs-port:hover { background: var(--control); }
   .prefs-port input { accent-color: var(--accent); }
+  .prefs-shift { display: grid; grid-template-columns: 120px 90px 1fr; align-items: center; gap: 8px; }
+  .prefs-shift input { width: 100%; box-sizing: border-box; }
   .prefs-error { color: var(--err-text); }
   .actions { align-items: center; flex-wrap: wrap; }
   .actions .spacer { flex: 1; }

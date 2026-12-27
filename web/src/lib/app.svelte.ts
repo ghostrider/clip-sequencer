@@ -3,7 +3,7 @@
 
 import { applyTheme, resolveTheme } from './themes';
 import type {
-  Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
+  Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
   Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, When,
 } from './types';
 
@@ -57,6 +57,8 @@ class AppState {
   tab = $state<MainTab>('sequencer');
   /** Decks tab: the DJ deck source and what is on each deck (`decks` message). */
   deckLink = $state<DecksView | null>(null);
+  /** The clock's outputs, shift and deck (SPEC §18). */
+  clockOut = $state<ClockOutView | null>(null);
   /** Decks tab: gets the playheads (`deck_positions`, only while the tab is open). Not reactive: 20 Hz. */
   onDeckPositions: ((p: DeckPosition[]) => void) | null = null;
   /** Decks tab: faders, crossfader and on air (`deck_mixer`, only while the tab is open). */
@@ -74,7 +76,7 @@ class AppState {
   /** Preferences dialog (clock source and MIDI input, theme). */
   prefsOpen = $state(false);
   /** Preferences tab shown when it opens (the clock chip opens the Clock tab). */
-  prefsTab = $state<'clock' | 'appearance' | 'updates' | 'recording' | 'log'>('clock');
+  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'log'>('clock');
   /** In-app update state (SPEC §15) and whether its dialog is open. */
   update = $state<UpdateView | null>(null);
   updateOpen = $state(false);
@@ -150,6 +152,7 @@ class AppState {
       else if (msg.type === 'log_stats') this.logStats = msg.data;
       else if (msg.type === 'luts') this.luts = msg.data;
       else if (msg.type === 'decks') this.deckLink = msg.data;
+      else if (msg.type === 'clock_out') this.clockOut = msg.data;
       else if (msg.type === 'deck_positions') this.onDeckPositions?.(msg.data);
       else if (msg.type === 'deck_mixer') this.deckMixer = msg.data;
       else if (msg.type === 'library') this.library = msg.data;
@@ -172,6 +175,12 @@ class AppState {
 
   send(cmd: Command) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(cmd));
+  }
+
+  /** The app's clock from the DJ decks: from this deck, or from the dominant one (null). */
+  useDeckClock(deck: number | null) {
+    this.send({ cmd: 'set_clock_deck', deck });
+    if (this.runtime?.clock.source !== 'decks') this.send({ cmd: 'set_clock_source', source: 'decks' });
   }
 
   edit(op: EditOp) {

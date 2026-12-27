@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
+  import BeatIndicator from './BeatIndicator.svelte';
 
   let rt = $derived(app.runtime);
   // Connection indicators (SPEC §9.5): the clock (click opens Preferences → Clock), REST, WS, OSC.
@@ -15,13 +16,22 @@
       if (c.transport === 'Stop') return `RESOLUME ${bpm} · stopped`;
       return `RESOLUME ${bpm} · ${c.synced ? 'synced' : 'press Resync'}`;
     }
+    if (c.source === 'decks') {
+      const deck = app.clockOut?.state.deck;
+      if (app.deckLink?.source === 'off') return 'DECKS · off';
+      if (!app.deckLink?.status.connected) return 'DECKS · not connected';
+      if (!c.running || deck == null) return 'DECKS · no deck plays';
+      return `DECK ${deck} ${c.bpm?.toFixed(1) ?? '—'} BPM`;
+    }
     if (!c.connected) return 'CLOCK · no port';
     if (!c.running) return 'CLOCK · no clock';
     // SPEC §3.2: bars count from the first tick until a MIDI Start sets the bar phase.
     return `CLOCK ${c.bpm?.toFixed(1) ?? '—'} BPM · locked${c.bar_synced ? '' : ' · bar phase not synced'}`;
   });
   let clockTitle = $derived(
-    rt?.clock.source === 'resolume'
+    rt?.clock.source === 'decks'
+      ? "Following the DJ decks (Decks tab) · click to change (Ctrl+,)"
+      : rt?.clock.source === 'resolume'
       ? `Following Resolume's tempo${rt.clock.synced ? '' : '; press Resync in Resolume to line up with its beat'} · click to change (Ctrl+,)`
       : (rt?.clock.port ?? 'no MIDI port selected') +
           (rt?.clock.bar_synced === false ? ' · bars count from the first tick until the clock sends MIDI Start' : '') +
@@ -56,7 +66,14 @@
     <span class="notice" title={n} style:color={isProblem(n) ? 'var(--err-text)' : 'var(--muted)'}>{n}</span>
   {/each}
   <span class="status-spacer"></span>
+  <BeatIndicator beat={rt?.clock.beat ?? null} synced={rt?.clock.bar_synced ?? false} />
   <div class="chips sm">
+    {#if app.clockOut?.state.link_peers != null}
+      <span class="chip" title="Ableton Link: other programs in the session">LINK {app.clockOut.state.link_peers}</span>
+    {/if}
+    {#each app.clockOut?.state.outputs ?? [] as o (o.port)}
+      <span class="chip" class:bad={!o.open} title={o.is_input ? `${o.port}: the clock comes in here, not used as an output` : `MIDI clock to ${o.port}${o.open ? '' : ': port not found'}`}>MIDI OUT</span>
+    {/each}
     <button class="chip chip-btn" class:bad={!clockOk} title={clockTitle}
       onclick={() => { app.prefsTab = 'clock'; app.prefsOpen = true; }}>{clockText}</button>
     <span class="chip" class:bad={!rt?.rest} title="Resolume REST API">REST</span>

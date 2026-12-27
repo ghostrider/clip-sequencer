@@ -29,13 +29,14 @@ Sequencer ──HTTP + WebSocket───► Browser UI
 ```
 
 The sequencer receives the **same shifted clock as Resolume**, so projector-latency
-compensation is already handled upstream by the Clock Shifter. The sequencer never
-compensates latency itself.
+compensation is already handled upstream by the Clock Shifter. Without a separate shifter, the app's own clock can
+do it for the sequencer and Resolume alike (§18).
 
 ## 3. Clock and timing
 
 - **Input:** MIDI clock at 24 PPQN from a named MIDI input port (configurable), or ticks the app makes at
-  Resolume's tempo (§3.1).
+  Resolume's tempo (§3.1), or the beat of the DJ decks (§18). Every source goes through one clock, which can also
+  shift it and send it on (§18); without a shift, MIDI ticks reach the sequencer unchanged.
   Messages used: Timing Clock (0xF8). Start (0xFA) sets the **bar phase** for quantized starts
   (§3.2). Start, Stop (0xFC) and Continue (0xFB) are logged and **never** affect running sequences
   (the Clock Shifter's resync button sends Start; it must not restart sequences).
@@ -729,6 +730,11 @@ The last OSC message and the last confirmation are no longer shown here (2026-11
 in the Console tab and the log file when Preferences → Log → **Log debug messages** is on (`debug_log` in
 `settings.json`, off by default; applies at once; adds the app's own DEBUG records to what `RUST_LOG` allows).
 
+Left of the chips the **beat indicator** (requested by Uli 2026-12-27, like Resolume's): a ring of 4 segments that
+fills with the beats of the bar, 4 marks for the bar within 4 bars, and a flash on beat 1 of the 16. It counts from
+the bar phase (§3.2), whatever the clock source; grey while that phase is not synced, empty without a clock.
+Protocol: `clock.beat` (1..16 or null) in `runtime`.
+
 Menu bar (File, View, Help) above the top bar, in the browser UI and in the desktop app (no native menu since
 2026-11-22, so it follows the theme); desktop actions go to the shell as `shell` commands (§9.6).
 
@@ -1074,11 +1080,12 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
 
 **Decks**
 - Decks 1 and 2 are always shown; a source with four decks gives a 2×2 grid. An empty deck keeps its place.
+  TCNet always reports four layers: 3 and 4 show once they had a track, until then decks 1 and 2 are stacked.
 - Per deck: title, artist, play state, time / length, bar.beat, BPM with pitch, a zoom view (12 s each side of
   the playhead, wheel or +/− to zoom, 1..60 s) and an overview of the whole track (played part darkened, zoom view
   framed).
 - Beat and bar lines from the device's beat grid; every 16 bars a stronger line with the bar number. **Bars ◀ ▶**
-  moves the bar lines by one beat (remembered per track in this browser). Band toggles (bass, mids, highs) for
+  moves the bar lines by one beat (remembered per track by the app, §18). Band toggles (bass, mids, highs) for
   three-band waveforms. **Bright** or **Club** colours (dark, for the booth; this browser).
 - **Panning:** drag the zoom view, Shift+wheel (or scroll sideways), or click / drag in the overview. The view then
   stays where it was put and the playhead moves on through it (a dashed line marks the view's centre). **Back to
@@ -1272,3 +1279,42 @@ cut off our audio the shift comes out as −3.30 s and the beat offset unchanged
   A newer version from the library (Decks tab, analysis) is taken over unless there are unsaved edits. Entries
   without audio show their sections and sources only (tag them in the Decks tab). Keys: Space, K, S, B, M, ← →
   (Shift: a beat), + −, Home, Ctrl+Z / Ctrl+Y.
+
+## 18. One clock for everything: decks, shift, outputs (M34, decided 2026-12-27)
+
+The app has **one clock source** (`clock_source`: `midi`, `resolume` or `decks`); Preferences, the clock chip and the
+Decks tab show and switch the same setting. The clock drives the sequencer and any number of outputs at once. Crate
+`beat-clock` (one thread; `follow` and `stream` are pure).
+
+**The decks as the source**
+- **Which deck:** the one chosen by hand, else the device's tempo master if it is audible (> 2 %), else the loudest
+  playing deck (`Mixer::level`: on-air value, or fader × crossfader); another deck must be 0.1 louder to take over.
+  Nothing known about the mixer: the deck that plays, and it keeps the lead.
+- **Beat:** StageLinQ's own beat, else the position on the track's beat grid (TCNet), minus the bar shift. Updates
+  are smoothed (jitter of tens of ms). A deck without a grid can't lead.
+- **Changing over** always happens on the **new** deck's bar start, once it has run steadily for 200 ms: a change of
+  deck, a seek, a moved bar line. Until then the clock runs on as it was. After a jump by whole beats (loops, beat
+  jumps) the deck must run on for more than 4 beats, so loops of up to a bar don't disturb the clock.
+- **Nothing plays** for 0.5 s: the clock stops, running sequences freeze.
+- **Running sequences** stay on the beat (up to half a beat is held back or sent ahead) but keep their own bar count;
+  the bar phase for quantized starts (§3.2) follows the track: bar 1 of 16 is where the Decks tab shows it.
+- **Bar shift** (bars ◀ ▶): from the library entry's offset, else `<data-dir>/deck-shifts.json` by track key (until
+  0.6.0 in the browser; taken over on the first visit). It moves beat 1 for every consumer, on the next bar start.
+
+**Shift per source** (`clock_shift_ms`, −4000..4000 ms, positive = earlier): for late projectors, like the MIDI Clock
+Shifter, whose model predicts the incoming MIDI clock (24 ticks fit, then a PLL). A MIDI Start applies on the next
+bar start that can still be sent in time. Changes glide in. With Resolume's tempo as the source the shift applies to
+the MIDI outputs only. The app creates no MIDI ports of its own.
+
+**Outputs** (`clock_out`: `{link, midi: [port], resync}`), all at the same time
+- **Ableton Link:** tempo and the place in 16 beats (quantum 16; peers with quantum 4 are on the bar as well). The app
+  leads: a tempo or phase set by others is put back. Library `ablink` (MIT; Ableton's own is GPL), checked
+  2026-12-27 against Ableton's library: tempo equal, phase within 0.0001 beats.
+- **MIDI clock:** 24 PPQN to each chosen port; at a change Stop, Song Position Pointer, Continue (Start at beat 0) on
+  the bar. Ports come and go. The port the clock comes in on is never used as an output.
+- **Resync in Resolume** (OSC, notes §17): once, on beat 1 of 16, when the clock's place in the 16 beats changed.
+- Link and Resync are off while Resolume is the source.
+
+**Protocol (§9.6):** `clock_out`: `{state: {deck, next, why, running, bpm, beat, link_peers, outputs}, settings}`;
+`decks` has `shifts`; commands `set_clock_deck`, `set_clock_shift`, `set_clock_outputs`, `deck_shift`,
+`import_deck_shifts`; `/api/midi/ports` lists `outputs`.

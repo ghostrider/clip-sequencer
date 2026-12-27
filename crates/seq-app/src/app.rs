@@ -23,6 +23,10 @@ pub enum ClockSource {
     Resolume {
         midi_port: Option<String>,
     },
+    /// The beat of the DJ's decks (SPEC §18). `midi_port` as above.
+    Decks {
+        midi_port: Option<String>,
+    },
     /// Events from elsewhere (tests, simulations).
     Channel(mpsc::UnboundedReceiver<ClockEvent>),
     None,
@@ -53,6 +57,17 @@ pub struct ClockControl {
     state: std::sync::Mutex<(ClockSourceKind, Option<String>)>,
     commands: mpsc::UnboundedSender<EngineCommand>,
     data_dir: std::path::PathBuf,
+    /// The clock all sources go through (SPEC §18).
+    beat: std::sync::Arc<beat_clock::BeatClock>,
+}
+
+/// The clock's name for a source.
+fn beat_source(source: ClockSourceKind) -> beat_clock::Source {
+    match source {
+        ClockSourceKind::Midi => beat_clock::Source::Midi,
+        ClockSourceKind::Resolume => beat_clock::Source::Resolume,
+        ClockSourceKind::Decks => beat_clock::Source::Decks,
+    }
 }
 
 impl ClockControl {
@@ -74,11 +89,19 @@ impl ClockControl {
                 st.1.clone()
             };
             this.restart_input(port.filter(|_| source == ClockSourceKind::Midi));
-            crate::settings::Settings::update::<std::io::Error>(&this.data_dir, |s| {
+            let saved = crate::settings::Settings::update::<std::io::Error>(&this.data_dir, |s| {
                 s.clock_source = source;
                 Ok(())
-            })
-            .map(|_| ())
+            });
+            let shifts = match &saved {
+                Ok(s) => s.clock_shift_ms,
+                Err(_) => crate::settings::Settings::load(&this.data_dir).clock_shift_ms,
+            };
+            this.beat.configure(|c| {
+                c.source = beat_source(source);
+                c.shift_ms = shifts.get(source);
+            });
+            saved.map(|_| ())
         })
         .await
         .map_err(|e| e.to_string())?
@@ -111,6 +134,7 @@ impl ClockControl {
                 st.1 = chosen.clone();
                 st.0 == ClockSourceKind::Midi
             };
+            this.beat.configure(|c| c.midi_in = chosen.clone());
             if midi {
                 this.restart_input(chosen.clone());
             }
@@ -147,6 +171,8 @@ pub struct App {
     pub update: std::sync::Arc<crate::update_ctl::UpdateCtl>,
     /// Decks tab: the DJ deck source (stopped at shutdown, so it leaves the DJ network politely).
     pub decks: std::sync::Arc<deck_link::DeckHub>,
+    /// The clock and its outputs (SPEC §18); stopped at shutdown, so it leaves the Link session.
+    pub beat: std::sync::Arc<beat_clock::BeatClock>,
 }
 
 impl App {
@@ -157,6 +183,7 @@ impl App {
         drop(self.commands);
         let _ = self.engine_task.await;
         let _ = tokio::time::timeout(SAVE_FLUSH_LIMIT, self.saver_task).await;
+        self.beat.stop();
         self.decks.stop();
         tokio::time::sleep(DECKS_GOODBYE).await;
         if let Some(path) = self.runtime_file {
@@ -192,13 +219,45 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     let osc = OscSender::new(&cfg.resolume.osc_target())?;
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+    // Every source goes through the one clock (SPEC §18), which feeds the sequencer and the outputs.
+    let (tx, clock_input) = mpsc::unbounded_channel();
+    let (to_sequencer, sequencer_rx) = mpsc::unbounded_channel();
+    let settings = crate::settings::Settings::load(cfg.storage.dir());
+    let beat = {
+        let (kind, port) = match &cfg.clock {
+            ClockSource::Midi(p) => (ClockSourceKind::Midi, Some(p.clone())),
+            ClockSource::Resolume { midi_port } => (ClockSourceKind::Resolume, midi_port.clone()),
+            ClockSource::Decks { midi_port } => (ClockSourceKind::Decks, midi_port.clone()),
+            ClockSource::Channel(_) | ClockSource::None => (ClockSourceKind::Midi, None),
+        };
+        let osc = OscSender::new(&cfg.resolume.osc_target())?;
+        std::sync::Arc::new(beat_clock::BeatClock::spawn(
+            beat_clock::Config {
+                source: beat_source(kind),
+                deck: settings.clock_deck,
+                shift_ms: settings.clock_shift_ms.get(kind),
+                link: settings.clock_out.link,
+                midi_out: settings.clock_out.midi.clone(),
+                midi_in: port,
+                resync: settings.clock_out.resync,
+            },
+            clock_input,
+            to_sequencer,
+            move || {
+                if let Err(e) = osc.resync() {
+                    log::warn!("clock: Resync to Resolume: {e}");
+                }
+            },
+        ))
+    };
     let (clock_rx, clock, port, source, resolume_clock) = match cfg.clock {
         ClockSource::Channel(rx) => (rx, None, None, ClockSourceKind::Midi, None),
         source => {
-            let (tx, rx) = mpsc::unbounded_channel();
+            let rx = sequencer_rx;
             let (kind, port) = match source {
                 ClockSource::Midi(port) => (ClockSourceKind::Midi, Some(port)),
                 ClockSource::Resolume { midi_port } => (ClockSourceKind::Resolume, midi_port),
+                ClockSource::Decks { midi_port } => (ClockSourceKind::Decks, midi_port),
                 _ => (ClockSourceKind::Midi, None),
             };
             if kind == ClockSourceKind::Midi && port.is_none() {
@@ -215,6 +274,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                 state: std::sync::Mutex::new((kind, port.clone())),
                 commands: cmd_tx.clone(),
                 data_dir: cfg.storage.dir().to_path_buf(),
+                beat: beat.clone(),
             };
             let control = std::sync::Arc::new(control);
             (rx, Some(control), port, kind, Some(resolume_clock))
@@ -293,7 +353,15 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     );
     // Decks tab: the source chosen last time (off by default). Its file copies go to the temp folder.
     let decks = deck_link::DeckHub::new(std::env::temp_dir().join("clip-sequencer-decks"));
-    decks.set_source(crate::settings::Settings::load(&data_dir).deck_source);
+    decks.set_source(settings.deck_source);
+    let library = crate::library::Library::open(&data_dir);
+    let deck_shifts = crate::deck_clock::DeckShifts::open(&data_dir);
+    tokio::spawn(crate::deck_clock::follow(
+        decks.clone(),
+        library.clone(),
+        deck_shifts.clone(),
+        beat.clone(),
+    ));
     let ui_addr = match cfg.ui {
         Some(std_listener) => {
             std_listener.set_nonblocking(true)?;
@@ -336,7 +404,12 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                 ),
                 update: update.clone(),
                 decks: decks.clone(),
-                library: crate::library::Library::open(&data_dir),
+                library,
+                deck_shifts,
+                beat: beat.clone(),
+                clock_out: std::sync::Arc::new(
+                    tokio::sync::watch::channel(crate::server::ClockOut::from(&settings)).0,
+                ),
             };
             tokio::spawn(async move {
                 if let Err(e) = crate::server::serve(listener, ctx).await {
@@ -368,6 +441,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
         clock,
         update,
         decks,
+        beat,
     })
 }
 

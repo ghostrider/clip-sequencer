@@ -498,6 +498,12 @@ fn fader_path(d: u8) -> String {
     format!("/Mixer/CH{d}faderPosition")
 }
 
+/// The tempo master flag. The path is the one the `stagelinq` npm library subscribes to (MIT); not seen on the GO+
+/// yet. A device without it says nothing, and the clock then goes by the faders.
+fn master_path(d: u8) -> String {
+    format!("/Client/Deck{d}/DeckIsMaster")
+}
+
 fn deck_paths(from: u8, to: u8) -> Vec<String> {
     let mut out = if from == 1 {
         vec!["/Engine/DeckCount".to_owned(), CROSSFADER.to_owned()]
@@ -509,6 +515,7 @@ fn deck_paths(from: u8, to: u8) -> Vec<String> {
             out.push(format!("/Engine/Deck{d}/{k}"));
         }
         out.push(fader_path(d));
+        out.push(master_path(d));
     }
     out
 }
@@ -577,6 +584,16 @@ async fn state_map(
         if on_mixer(&ev, &path, &v) {
             continue;
         }
+        if let Some(d) = path
+            .strip_prefix("/Client/Deck")
+            .and_then(|r| r.strip_suffix("/DeckIsMaster"))
+            .and_then(|n| n.parse::<u8>().ok())
+        {
+            let on = v.as_bool().unwrap_or(v.as_f64().unwrap_or(0.0) != 0.0);
+            log::debug!("StageLinQ: deck {d} tempo master: {on}");
+            ev.mixer(|m| m.set_master(d, on));
+            continue;
+        }
         let (more, deck) = {
             let mut st = state.lock().unwrap();
             let mut more = None;
@@ -626,6 +643,7 @@ async fn beat_info(
         let Some(decks) = parse_beat_info(&m) else {
             continue;
         };
+        let at = Instant::now();
         let st = state.lock().unwrap();
         let n = st.deck_count.max(2) as usize;
         ev.positions(decks.iter().take(n).enumerate().map(|(i, b)| {
@@ -634,6 +652,9 @@ async fn beat_info(
                 deck: d,
                 seconds: b.samples / st.sample_rate(d),
                 bpm: b.bpm,
+                // No beats: the track has no grid.
+                beat: (b.total_beats > 0.0).then_some(b.beat),
+                at: Some(at),
             }
         }));
     }
