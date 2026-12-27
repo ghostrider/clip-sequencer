@@ -419,6 +419,7 @@ export type Command =
   | { cmd: 'set_clock_deck'; deck: number | null }
   | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
   | { cmd: 'set_clock_outputs'; outputs: ClockOutputs }
+  | { cmd: 'clock_resync' }
   | { cmd: 'deck_shift'; deck: number; shift: number }
   | { cmd: 'import_deck_shifts'; shifts: Record<string, number> }
   | { cmd: 'library_import'; folder: string }
@@ -448,7 +449,6 @@ export interface DecksView {
 
 /** Where the clock goes besides the sequencer, all at once if wanted (SPEC §18). */
 export interface ClockOutputs {
-  link: boolean;
   /** MIDI output ports. */
   midi: string[];
   /** Press Resolume's Resync when its 16-beat count is off. */
@@ -466,8 +466,6 @@ export interface ClockOutView {
     running: boolean;
     bpm: number | null;
     beat: number | null;
-    /** null: Link is off (or not used with this source). */
-    link_peers: number | null;
     outputs: { port: string; open: boolean; is_input: boolean }[];
   };
   settings: { deck: number | null; shift_ms: Record<ClockSource, number>; outputs: ClockOutputs };

@@ -14,8 +14,8 @@ use tokio::sync::watch;
 use crate::follow::moved;
 use crate::midi_in::MidiIn;
 use crate::midi_out::MidiPort;
-use crate::stream::{LinkOut, Midi, Resync, Ticks};
-use crate::{Event, Follower, Observation, Why, BAR, MIDI, PHRASE};
+use crate::stream::{Midi, Resync, Ticks};
+use crate::{Event, Follower, Observation, Why, BAR, MIDI, PHRASE, PPQN};
 
 /// Range of [`Config::shift_ms`] (one bar at 60 BPM, as in the MIDI Clock Shifter).
 pub const MAX_SHIFT_MS: i32 = 4000;
@@ -25,7 +25,7 @@ pub const MAX_SHIFT_MS: i32 = 4000;
 pub enum Source {
     #[default]
     Midi,
-    /// Ticks at Resolume's tempo (SPEC §3.1). Nothing goes back to Resolume: no Link, no Resync.
+    /// Ticks at Resolume's tempo (SPEC §3.1). Nothing goes back to Resolume: no Resync.
     Resolume,
     Decks,
 }
@@ -38,7 +38,6 @@ pub struct Config {
     /// Everything goes out this much ahead of the source (negative: after it). With Resolume as the source only the
     /// MIDI outputs: the sequencer has to stay on Resolume's beat.
     pub shift_ms: i32,
-    pub link: bool,
     /// MIDI output ports (full names).
     pub midi_out: Vec<String>,
     /// The MIDI clock's own input port: never used as an output while it is the source (it would feed itself).
@@ -68,8 +67,6 @@ pub struct View {
     pub bpm: Option<f64>,
     /// Beat in the 16-beat phrase as it goes out, 1..16.
     pub beat: Option<u8>,
-    /// Link peers (None: Link is off, or not used with this source).
-    pub link_peers: Option<usize>,
     pub outputs: Vec<OutputView>,
 }
 
@@ -78,6 +75,10 @@ struct Shared {
     config: Mutex<Config>,
     stop: AtomicBool,
     view: watch::Sender<View>,
+    /// Resyncs Resolume reported, not yet seen by the clock thread.
+    resolume_resyncs: Mutex<Vec<Instant>>,
+    /// The Resync button was pressed (Decks tab).
+    resync_button: AtomicBool,
 }
 
 /// Runs until dropped.
@@ -100,6 +101,8 @@ impl BeatClock {
             config: Mutex::new(config),
             stop: AtomicBool::new(false),
             view: watch::channel(View::default()).0,
+            resolume_resyncs: Mutex::default(),
+            resync_button: AtomicBool::new(false),
         });
         let thread = std::thread::Builder::new()
             .name("beat-clock".into())
@@ -133,7 +136,15 @@ impl BeatClock {
         f.set_levels(levels);
         f.set_master(master);
     }
-    /// Stops the clock and leaves the Link session (its goodbye goes out).
+    /// Resolume reported a Resync press at `at` (pressed by the clock, by hand or by a mapping).
+    pub fn resolume_resynced(&self, at: Instant) {
+        self.shared.resolume_resyncs.lock().unwrap().push(at);
+    }
+    /// The Resync button: presses Resolume's Resync on the next phrase start (whatever the outputs say).
+    pub fn resync_now(&self) {
+        self.shared.resync_button.store(true, Ordering::Relaxed);
+    }
+    /// Stops the clock.
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
     }
@@ -147,9 +158,6 @@ impl Drop for BeatClock {
         }
     }
 }
-
-/// Link is compared with the clock this often.
-const LINK_CHECK: Duration = Duration::from_millis(250);
 
 struct Port {
     port: Option<MidiPort>,
@@ -166,13 +174,13 @@ struct Runner {
     midi_in: MidiIn,
     resync: Resync,
     ports: Vec<Port>,
-    link: Option<LinkOut>,
-    link_checked: Instant,
     /// The shift in use (seconds): it glides to a new value, so the outputs neither jump nor stop.
     shift: f64,
     last: Instant,
     /// The sequencer gets the incoming ticks as they are.
     direct: bool,
+    /// The Resync button was pressed: Resolume's Resync on the next phrase start.
+    button: bool,
 }
 
 /// The next value of a shift gliding from `now` to `goal` after `dt` seconds: quicker over long distances, never so
@@ -197,11 +205,10 @@ impl Runner {
             midi_in: MidiIn::default(),
             resync: Resync::default(),
             ports: Vec::new(),
-            link: None,
-            link_checked: Instant::now(),
             shift: 0.0,
             last: Instant::now(),
             direct: true,
+            button: false,
         }
     }
 
@@ -228,6 +235,13 @@ impl Runner {
                 self.ticks.switched();
             }
             self.receive(s);
+            for at in std::mem::take(&mut *s.resolume_resyncs.lock().unwrap()) {
+                self.resync.reported(at);
+            }
+            if s.resync_button.swap(false, Ordering::Relaxed) {
+                log::info!("clock: Resync button: Resync to Resolume on the next phrase start");
+                self.button = true;
+            }
 
             events.clear();
             let (line, leader, locked) = {
@@ -236,17 +250,7 @@ impl Runner {
                 f.advance(Instant::now(), self.shift, &mut events);
                 (f.line(), f.leader(), f.locked())
             };
-            let changed = self.send(&events, press_resync);
-            if self.uses_link() {
-                if let Some(line) = &line {
-                    // Joined with the source's tempo, once there is one: nobody gets a made-up tempo from us.
-                    let link = self.link.get_or_insert_with(|| LinkOut::new(line.bpm()));
-                    if changed || self.link_checked.elapsed() >= LINK_CHECK {
-                        self.link_checked = Instant::now();
-                        link.follow(line, moved(Instant::now(), self.shift));
-                    }
-                }
-            }
+            self.send(&events, press_resync);
             self.publish(s, line, leader, locked);
             // `thread::sleep` uses a high-resolution timer on Windows (SPEC §3.1). Slower while no deck plays.
             let idle = self.cfg.source == Source::Decks && line.is_none() && leader.is_none();
@@ -255,10 +259,6 @@ impl Runner {
         for p in &mut self.ports {
             p.stop();
         }
-    }
-
-    fn uses_link(&self) -> bool {
-        self.cfg.link && self.cfg.source != Source::Resolume
     }
 
     fn apply(&mut self, new: Config, s: &Shared, first: bool) {
@@ -312,9 +312,6 @@ impl Runner {
             p.stop();
         }
         self.cfg = new;
-        if !self.uses_link() {
-            self.link = None; // says goodbye
-        }
     }
 
     /// The incoming clock: to the model, and on to the sequencer while it is taken directly.
@@ -364,17 +361,30 @@ impl Runner {
         }
     }
 
-    /// Returns whether the clock moved to another place.
-    fn send(&mut self, events: &[Event], press_resync: &dyn Fn()) -> bool {
+    fn send(&mut self, events: &[Event], press_resync: &dyn Fn()) {
         for p in &mut self.ports {
             p.check();
         }
         self.ticks
             .set_synced(self.cfg.source == Source::Decks || self.midi_in.started());
-        let mut changed = false;
         for e in events {
+            if let Event::Tick { n, .. } = e {
+                if self.button && n.rem_euclid(PHRASE * PPQN) == 0 {
+                    self.button = false;
+                    if self.cfg.source != Source::Resolume {
+                        let bar = n.div_euclid(BAR * PPQN) + 1;
+                        log::info!("clock: Resync button: Resync to Resolume on bar {bar}");
+                        press_resync();
+                    }
+                }
+            }
             if self.cfg.resync && self.cfg.source != Source::Resolume && self.resync.on(e) {
-                log::debug!("clock: Resync to Resolume (phrase start)");
+                if let Event::Tick { n, .. } = e {
+                    log::info!(
+                        "clock: Resync to Resolume on bar {}",
+                        n.div_euclid(BAR * PPQN) + 1
+                    );
+                }
                 press_resync();
             }
             for p in &mut self.ports {
@@ -388,7 +398,6 @@ impl Runner {
             }
             match e {
                 Event::Lock { deck, beat, .. } => {
-                    changed = true;
                     let bar = beat.div_euclid(BAR) + 1;
                     if *deck == MIDI {
                         log::info!("clock: outputs run from bar {bar}");
@@ -400,7 +409,6 @@ impl Runner {
                 Event::Tick { .. } => {}
             }
         }
-        changed
     }
 
     fn publish(
@@ -421,9 +429,6 @@ impl Runner {
                 let b = l.beat_at(moved(Instant::now(), self.shift)).floor() as i64;
                 b.rem_euclid(PHRASE) as u8 + 1
             }),
-            link_peers: self
-                .uses_link()
-                .then(|| self.link.as_ref().map_or(0, LinkOut::peers)),
             outputs: self
                 .ports
                 .iter()

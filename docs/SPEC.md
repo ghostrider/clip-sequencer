@@ -1131,7 +1131,7 @@ least half a beat long and don't overlap. Every change is saved at once (`librar
 detected sections become its own on the first edit). A track that has no entry gets one on the first edit: title
 and artist from the deck (an untagged file name split as at import), its length, no grid, no audio; StageLinQ
 tracks with their source and the current bar shift as offset, TCNet tracks without a source (found again by
-names). Kick fixes stay in the Library tab.
+names). Kick fixes stay in the Audio Library tab.
 
 **Auto structure** (button in the tag bar): finds the track's sections in the device's overview waveform and
 replaces the entry's sections with them (markers stay; one undo step). It runs only on request. The stem tagger's
@@ -1145,7 +1145,7 @@ correct, not a result.
 
 ## 17. Track library and annotations (M33, format decided 2026-12-23)
 
-One library of tracks, shared by the **Library** tab (the stem tagger, moved into the app) and the **Decks** tab
+One library of tracks, shared by the **Audio Library** tab (the stem tagger, moved into the app) and the **Decks** tab
 (§16). One entry per track, one set of annotations per entry (annotation layers: later). Pure model and logic in
 `crates/track-lib` (no IO); storage and API in `seq-app`.
 
@@ -1248,7 +1248,7 @@ cut off our audio the shift comes out as −3.30 s and the beat offset unchanged
   `bpm`, else the entry's grid; 40–250), writes `detected.json` (the tagger's format) next to `entry.json`
   and keeps the entry's sections and markers in time when the grid changes. Both run in the background, one heavy
   job at a time (import, add, analyse), and report by notice.
-- HTTP for the Library tab: `/api/library/entry?id=` (the whole entry, with `lanes`), `/api/library/detected?id=`
+- HTTP for the Audio Library tab: `/api/library/entry?id=` (the whole entry, with `lanes`), `/api/library/detected?id=`
   (`detected.json`, 404 if not analysed), `/api/library/audio?id=` (the entry's first WAV source; only paths
   stored in the entry and only `.wav`, else 403). The `library` message has `detected_rev` per entry, bumped
   by every analysis, so the tab reloads `detected.json`.
@@ -1265,7 +1265,7 @@ cut off our audio the shift comes out as −3.30 s and the beat offset unchanged
   waveforms put the entry's grid elsewhere than the stored offset, **Align ±n beats** sets it (`library_offset`).
   A deck whose player sends no waveform draws the entry's own (overview and detail, placed by both grids and the
   offset) and says "waveform from the library".
-- Library tab (Ctrl+6, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
+- Audio Library tab (Ctrl+6, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
   with audio / seen on a deck; status, source kinds and the section strip per entry; import a tagger folder; add
   a WAV with an optional BPM), the selected entry on the right. With audio it is the stem tagger moved into the
   app: band-coloured waveform and overview, kick and snare lanes (auto markers from `detected.json` with your
@@ -1306,15 +1306,20 @@ Shifter, whose model predicts the incoming MIDI clock (24 ticks fit, then a PLL)
 bar start that can still be sent in time. Changes glide in. With Resolume's tempo as the source the shift applies to
 the MIDI outputs only. The app creates no MIDI ports of its own.
 
-**Outputs** (`clock_out`: `{link, midi: [port], resync}`), all at the same time
-- **Ableton Link:** tempo and the place in 16 beats (quantum 16; peers with quantum 4 are on the bar as well). The app
-  leads: a tempo or phase set by others is put back. Library `ablink` (MIT; Ableton's own is GPL), checked
-  2026-12-27 against Ableton's library: tempo equal, phase within 0.0001 beats.
+**Outputs** (`clock_out`: `{midi: [port], resync}`), all at the same time
+- **No Ableton Link** (removed 2026-12-27, before 0.6.1): Link carries no bar or 4-bar position, and Resolume disables
+  Resync while it is on Link, so its 4-bar count could not be put on bar 1, 5, 9 (report
+  `docs/research/Ableton Link and Resolume bar sync/report.md`; probes: grid jumps under 2 beats move Resolume's count, but not
+  reliably). Resolume takes the MIDI clock instead (Link off in Resolume): then Resync works.
 - **MIDI clock:** 24 PPQN to each chosen port; at a change Stop, Song Position Pointer, Continue (Start at beat 0) on
   the bar. Ports come and go. The port the clock comes in on is never used as an output.
 - **Resync in Resolume** (OSC, notes §17): once, on beat 1 of 16, when the clock's place in the 16 beats changed.
-- Link and Resync are off while Resolume is the source.
+  Held 100 ms (press, release). Resolume reports every Resync over the WebSocket: one the app did not press (by hand, a mapping) moved Resolume's
+  count, and a press not reported within 1 s was lost; either way (retries anew after one not pressed by the app) the next beat 1 of 16 presses again (a lost press
+  up to 3 times in a row). Each press and each report is logged (Console tab). Resolume ignores it while it is on
+  Ableton Link. The Decks tab's **Resync** button presses it on the next beat 1 of 16 (`clock_resync`).
+- Resync is off while Resolume is the source.
 
-**Protocol (§9.6):** `clock_out`: `{state: {deck, next, why, running, bpm, beat, link_peers, outputs}, settings}`;
+**Protocol (§9.6):** `clock_out`: `{state: {deck, next, why, running, bpm, beat, outputs}, settings}`;
 `decks` has `shifts`; commands `set_clock_deck`, `set_clock_shift`, `set_clock_outputs`, `deck_shift`,
 `import_deck_shifts`; `/api/midi/ports` lists `outputs`.

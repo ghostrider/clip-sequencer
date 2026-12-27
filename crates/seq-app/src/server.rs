@@ -480,6 +480,8 @@ enum ClientMsg {
     SetClockOutputs {
         outputs: crate::settings::ClockOutputs,
     },
+    /// Decks tab, Resync: Resolume's Resync on the next phrase start (SPEC §18).
+    ClockResync,
     /// Decks tab: the bar shift of the track on `deck` (one that is not in the library).
     DeckShift {
         deck: u8,
@@ -791,6 +793,10 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         clock_command(&ctx, cmd).await;
                         continue;
                     }
+                    Ok(ClientMsg::ClockResync) => {
+                        ctx.beat.resync_now();
+                        continue;
+                    }
                     Ok(ClientMsg::SetDeckSource { source }) => {
                         set_deck_source(&ctx, source).await;
                         continue;
@@ -919,7 +925,6 @@ async fn clock_command(ctx: &ServerCtx, cmd: ClientMsg) {
                     beat_clock::Source::Resolume => s.clock_shift_ms.resolume,
                     beat_clock::Source::Decks => s.clock_shift_ms.decks,
                 };
-                c.link = s.clock_out.link;
                 c.midi_out = s.clock_out.midi.clone();
                 c.resync = s.clock_out.resync;
             });
@@ -1306,6 +1311,7 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::SetClockOutputs { .. }
         | ClientMsg::DeckShift { .. }
         | ClientMsg::ImportDeckShifts { .. }
+        | ClientMsg::ClockResync
         | ClientMsg::SetDeckSource { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();

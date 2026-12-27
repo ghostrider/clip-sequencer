@@ -64,8 +64,12 @@ impl OscSender {
 
     /// Presses and releases Resync. The address and the 1 / 0 pair are what Resolume itself sends for a press on its
     /// OSC output (notes §17).
-    pub fn resync(&self) -> io::Result<()> {
-        self.send(RESYNC, &[1])?;
+    /// Resync is a button: press, then [`Self::resync_release`] about [`RESYNC_HOLD`] later. Released at once,
+    /// Resolume mostly ignores it (seen 2026-12-27: no `resync` update on the WebSocket for most such presses).
+    pub fn resync_press(&self) -> io::Result<()> {
+        self.send(RESYNC, &[1])
+    }
+    pub fn resync_release(&self) -> io::Result<()> {
         self.send(RESYNC, &[0])
     }
 
@@ -77,6 +81,8 @@ impl OscSender {
 }
 
 const RESYNC: &str = "/composition/tempocontroller/resync";
+/// How long Resync is held down (Resolume's own press and release are ~100 ms apart, notes §17).
+pub const RESYNC_HOLD: std::time::Duration = std::time::Duration::from_millis(100);
 
 pub fn connect_address(layer: usize, column: usize) -> String {
     format!("/composition/layers/{layer}/clips/{column}/connect")

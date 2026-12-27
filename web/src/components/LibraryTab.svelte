@@ -245,7 +245,7 @@
 <div class="library-tab">
   <aside class="list">
     <div class="list-head">
-      <h2>Library</h2>
+      <h2>Audio Library</h2>
       <span class="count">{shown.length}{shown.length !== all.length ? ` of ${all.length}` : ''}</span>
     </div>
     <input type="search" placeholder="Search title or artist" bind:value={search} aria-label="Search the library" />

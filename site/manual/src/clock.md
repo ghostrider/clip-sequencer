@@ -163,13 +163,17 @@ track's bars. If beat 1 is in the wrong place, move it with **bars ◀ ▶**; th
 
 **Preferences → Clock outputs** sends the clock to other programs and devices, as many as you like at the same time:
 
-- **Ableton Link**: switch Link on in Resolume (or Live) too. It carries the tempo and the place in 16 beats.
-- **Resync in Resolume**: presses Resync on beat 1 of 16 when Resolume's own count is off. Needs OSC input in
-  Resolume. If Link alone keeps Resolume's 16 beats in line, leave it off.
+- **Resync in Resolume**: presses Resync on beat 1 of 16 when Resolume's own count is off, so its 4 bars start on
+  bar 1, 5, 9 of the track. Needs OSC input in Resolume. The **Resync** button in the Decks tab presses it once, on
+  the next beat 1 of 16.
 - **MIDI clock** to the ports you tick. The sequencer doesn't create ports: to reach another program on the same
   computer, create one with loopMIDI. A port the clock comes in on can't be an output.
 
-Link and Resync are off while the clock comes from Resolume itself.
+**For Resolume, use MIDI clock, not Ableton Link.** Tick a MIDI port here (for example *Default App Loopback (A)*),
+switch Link off in Resolume and set its BPM to follow MIDI clock from the other end of the loopback (*Default App
+Loopback (B)*). Resolume ignores Resync while it is on Link, and Link only lines up the bar, not the 4 bars.
+
+Resync is off while the clock comes from Resolume itself.
 
 ### Shift
 

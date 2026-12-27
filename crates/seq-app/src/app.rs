@@ -171,7 +171,7 @@ pub struct App {
     pub update: std::sync::Arc<crate::update_ctl::UpdateCtl>,
     /// Decks tab: the DJ deck source (stopped at shutdown, so it leaves the DJ network politely).
     pub decks: std::sync::Arc<deck_link::DeckHub>,
-    /// The clock and its outputs (SPEC §18); stopped at shutdown, so it leaves the Link session.
+    /// The clock and its outputs (SPEC §18); stopped at shutdown.
     pub beat: std::sync::Arc<beat_clock::BeatClock>,
 }
 
@@ -230,13 +230,12 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
             ClockSource::Decks { midi_port } => (ClockSourceKind::Decks, midi_port.clone()),
             ClockSource::Channel(_) | ClockSource::None => (ClockSourceKind::Midi, None),
         };
-        let osc = OscSender::new(&cfg.resolume.osc_target())?;
+        let osc = std::sync::Arc::new(OscSender::new(&cfg.resolume.osc_target())?);
         std::sync::Arc::new(beat_clock::BeatClock::spawn(
             beat_clock::Config {
                 source: beat_source(kind),
                 deck: settings.clock_deck,
                 shift_ms: settings.clock_shift_ms.get(kind),
-                link: settings.clock_out.link,
                 midi_out: settings.clock_out.midi.clone(),
                 midi_in: port,
                 resync: settings.clock_out.resync,
@@ -244,9 +243,18 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
             clock_input,
             to_sequencer,
             move || {
-                if let Err(e) = osc.resync() {
+                // Pressed now, released from another thread: the clock thread never waits.
+                if let Err(e) = osc.resync_press() {
                     log::warn!("clock: Resync to Resolume: {e}");
+                    return;
                 }
+                let osc = osc.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(resolume_client::osc::RESYNC_HOLD);
+                    if let Err(e) = osc.resync_release() {
+                        log::warn!("clock: Resync to Resolume (release): {e}");
+                    }
+                });
             },
         ))
     };
@@ -310,6 +318,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     );
     engine.set_clock_port(port);
     engine.set_clock_source(source, resolume_clock);
+    engine.set_beat_clock(beat.clone());
     engine.set_slot_reader(engine::spawn_slot_reader(
         RestClient::new(cfg.resolume.rest_base()),
         slot_aux,

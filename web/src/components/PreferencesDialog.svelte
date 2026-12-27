@@ -76,7 +76,7 @@
   let current = $derived(app.runtime?.clock);
 
   // Clock outputs and shift (SPEC §18): apply at once, without Save.
-  let out = $derived(app.clockOut?.settings.outputs ?? { link: false, midi: [], resync: false });
+  let out = $derived(app.clockOut?.settings.outputs ?? { midi: [], resync: false });
   let outState = $derived(new Map((app.clockOut?.state.outputs ?? []).map((o) => [o.port, o])));
   let allOutputs = $derived([...new Set([...outputs, ...out.midi])]);
   let toResolume = $derived(current?.source !== 'resolume');
@@ -187,11 +187,6 @@
         <p class="meta">The clock drives the sequencer and everything switched on here, all at the same time, from whichever
           source is chosen. These settings apply at once, without Save.</p>
         <div class="caps">Send the clock to</div>
-        <label class="radio">
-          <input type="checkbox" checked={out.link} onchange={(e) => setOut({ link: (e.currentTarget as HTMLInputElement).checked })} />
-          <span>Ableton Link <span class="meta">· tempo and the place in 16 beats, for Resolume, Live and others on the network
-            {#if app.clockOut?.state.link_peers != null}· {app.clockOut.state.link_peers} connected{:else if out.link && !toResolume}· off while Resolume is the clock{/if}</span></span>
-        </label>
         <label class="radio">
           <input type="checkbox" checked={out.resync} onchange={(e) => setOut({ resync: (e.currentTarget as HTMLInputElement).checked })} />
           <span>Resync in Resolume <span class="meta">· pressed on beat 1 of 16 when Resolume's count is off (over OSC)

@@ -537,13 +537,14 @@ Decks tab first.
 - [x] Docs: SPEC §17, manual (DJ decks: Library tab, alignment), changelog.
 
 ## M34 — One clock: decks, shift, Link and MIDI outputs (requested by Uli 2026-12-27, release 0.6.1, SPEC §18)
-- [x] `beat-clock` crate: deck follower, MIDI prediction from the MIDI Clock Shifter, Link, MIDI outputs, Resync.
-- [x] Link checked against Ableton's library (scratch program, not in the repo: GPL).
+- [x] `beat-clock` crate: deck follower, MIDI prediction from the MIDI Clock Shifter, MIDI outputs, Resync.
+- [x] ~~Link output~~ removed 2026-12-27: Resolume can't be put on bar 1, 5, 9 over Link (SPEC §18, report in
+      `docs/research/`). Resolume on the app's MIDI clock instead, with Resync: checked live, works.
 - [x] Decks as clock source; deck choice, shift per source, several outputs at once; bar shifts kept by the app.
 - [x] UI: Decks tab ("Use as clock"), Preferences → Clock outputs, clock chip; checked with the TCNet test sender.
 - [x] Beat indicator in the status bar (SPEC §9.5).
-- [ ] Live, Resolume: does the 16-beat flash follow Link alone, or does it need the Resync? Does Resync over OSC
-      work (address known from Resolume's output only), and what does it do while Link is on?
+- [x] Live, Resolume (2026-12-27): Resync over OSC works with Resolume on MIDI clock and is ignored while it is on
+      Link (notes §17).
 - [ ] Live, GO+: does it report `/Client/DeckN/DeckIsMaster`? Changing over in a real mix; latency (shift).
 - [ ] Live, MIDI: BeatStep Pro and KeyStep with Song Position; shift against the projector.
 - [ ] Live, TCNet: sync master byte 29 and whether the BPM includes the pitch, on a real Bridge.

@@ -11,9 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **The DJ decks as the clock:** the sequencer follows the beat and the bars of what the DJ plays. **Use as clock**
   on a deck, or automatically the tempo master, else the loudest deck. It changes over on the first beat of a bar.
-- **Clock outputs**, several at the same time (Preferences → Clock outputs): **Ableton Link** (tempo and the place in
-  16 beats), **MIDI clock** to any MIDI ports (with the song position), and **Resync** in Resolume on beat 1 of 16
-  when its count is off.
+- **Clock outputs**, several at the same time (Preferences → Clock outputs): **MIDI clock** to any MIDI ports (with
+  the song position), and **Resync** in Resolume on beat 1 of 16 when its count is off. For Resolume use the MIDI
+  clock (Link off in Resolume): it ignores Resync while on Ableton Link, and Link doesn't carry its 4 bars. A
+  **Resync** button in the Decks tab presses it on the next beat 1 of 16.
 - **Shift per clock source** (−4 to +4 s): sends the clock ahead to make up for a late projector, without a
   separate clock shifter.
 - **Beat indicator** in the status bar, like Resolume's: the beat in the bar, the bar within 4 bars, and a flash
@@ -26,6 +27,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **bars ◀ ▶** in the Decks tab is remembered by the app instead of the browser, and moves beat 1 for the clock too.
 
 ## [0.6.0] - 2026-12-23
+- The **Library** tab is now called **Audio Library**.
+- **Resync in Resolume** puts Resolume's 4 bars right again by itself: after a Resync pressed in Resolume (by hand or
+  a mapping) and after a press of the app's that Resolume did not report, it presses again on the next beat 1 of 16.
+
 
 ### Added
 

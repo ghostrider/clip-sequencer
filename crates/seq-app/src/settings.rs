@@ -123,7 +123,6 @@ impl ClockShifts {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClockOutputs {
-    pub link: bool,
     /// MIDI output ports.
     pub midi: Vec<String>,
     /// Press Resolume's Resync when its 16-beat count is off.
@@ -266,7 +265,6 @@ mod tests {
                 ..ClockShifts::default()
             },
             clock_out: ClockOutputs {
-                link: true,
                 midi: vec!["A".into(), "B".into()],
                 resync: true,
             },

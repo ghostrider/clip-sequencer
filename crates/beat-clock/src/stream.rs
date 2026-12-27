@@ -1,11 +1,10 @@
 //! What each consumer gets from the follower's events.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use ablink::{Beats, HostTime, Link};
 use clock_in::{ClockEvent, ClockMsg};
 
-use crate::{Event, Line, BAR, PHRASE, PPQN};
+use crate::{Event, BAR, PHRASE, PPQN};
 
 /// Bar phases for quantized starts go up to 16 bars (SPEC §3.2).
 const PHASE_TICKS: i64 = 16 * BAR * PPQN;
@@ -139,15 +138,41 @@ fn wrap(d: f64, n: f64) -> f64 {
 }
 
 /// When Resolume needs a Resync: on the first beat of a 16-beat phrase, once after the clock's place in the phrase
-/// changed (in between Resolume counts on by itself).
+/// changed (in between Resolume counts on by itself). Resolume reports every Resync ([`Resync::reported`]): one the
+/// clock did not press (by hand, a mapping) moved Resolume's count, and a press Resolume did not report was lost;
+/// either way the next phrase start presses again.
 #[derive(Default)]
 pub struct Resync {
     due: bool,
+    /// The last press, until Resolume reports it.
+    pressed: Option<Instant>,
+    /// Presses in a row that Resolume did not report.
+    lost: u32,
 }
+
+/// A report this long after a press is that press.
+const ANSWER: Duration = Duration::from_millis(1000);
+/// Lost presses in a row that are pressed again (Resolume may not be connected at all).
+const RETRIES: u32 = 3;
 
 impl Resync {
     pub fn restart(&mut self) {
         self.due = true;
+        self.lost = 0;
+    }
+    /// Resolume reported a Resync at `at`.
+    pub fn reported(&mut self, at: Instant) {
+        match self.pressed {
+            Some(p) if at + ANSWER / 10 >= p && at <= p + ANSWER => {
+                self.pressed = None;
+                self.lost = 0;
+            }
+            _ => {
+                // Resolume's count moved: press again, with retries anew.
+                self.due = true;
+                self.lost = 0;
+            }
+        }
     }
     /// True: press Resync now.
     pub fn on(&mut self, e: &Event) -> bool {
@@ -157,55 +182,28 @@ impl Resync {
                     before.is_none_or(|b| wrap(beat as f64 - b, PHRASE as f64).abs() > 0.25);
                 false
             }
-            Event::Tick { n, .. } => {
-                n.rem_euclid(PHRASE * PPQN) == 0 && std::mem::take(&mut self.due)
+            Event::Tick { n, at } => {
+                if n.rem_euclid(PHRASE * PPQN) != 0 {
+                    return false;
+                }
+                if self.pressed.take().is_some() {
+                    self.lost += 1;
+                    self.due |= self.lost <= RETRIES;
+                }
+                let press = std::mem::take(&mut self.due);
+                if press {
+                    self.pressed = Some(at);
+                }
+                press
             }
             Event::Halt => false,
         }
     }
 }
 
-/// Ableton Link: the session follows the clock's tempo and its place in the phrase.
-pub struct LinkOut {
-    link: Link,
-}
-
-/// Differences below these are left alone: every change makes all peers adjust.
-const TEMPO_STEP: f64 = 0.05;
-const PHASE_STEP: f64 = 0.015;
-
-impl LinkOut {
-    pub fn new(bpm: f64) -> Self {
-        let link = Link::new(bpm);
-        link.enable();
-        Self { link }
-    }
-    pub fn peers(&self) -> usize {
-        self.link.num_peers()
-    }
-    /// Moves the session onto `line`; `at` is now in `line`'s time (with the shift). Whether anything was changed.
-    pub fn follow(&self, line: &Line, at: Instant) -> bool {
-        let now: HostTime = self.link.now();
-        let quantum = Beats::from_f64(PHRASE as f64);
-        let mut s = self.link.capture_session_state();
-        let beat = line.beat_at(at).rem_euclid(PHRASE as f64);
-        let off = wrap(beat - s.phase_at_time(now, quantum).to_f64(), PHRASE as f64);
-        if (s.tempo() - line.bpm()).abs() < TEMPO_STEP && off.abs() < PHASE_STEP {
-            return false;
-        }
-        s.set_tempo(line.bpm(), now);
-        // Quantum 0: maps the beat itself onto `now`. A commit takes the session's origin from where beat 0 lies, and
-        // with a quantum `ablink` 0.1 moves that by the old phase as well.
-        s.force_beat_at_time(Beats::from_f64(beat), now, Beats::ZERO);
-        self.link.commit_session_state(s);
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn lock(beat: i64, before: Option<f64>) -> Event {
         Event::Lock {
@@ -316,6 +314,7 @@ mod tests {
         assert!(!r.on(&lock(4, None)));
         assert!(!r.on(&t(96)));
         assert!(r.on(&t(384)), "beat 16");
+        r.reported(Instant::now());
         assert!(!r.on(&t(768)), "Resolume counts on by itself");
         // A beatmatched change whose phrases line up needs none; one that is a bar off does.
         r.on(&lock(68, Some(36.01)));
@@ -326,23 +325,26 @@ mod tests {
     }
 
     #[test]
-    fn link_session_takes_tempo_and_phrase_position() {
-        let l = LinkOut::new(120.0);
-        let line = Line {
-            beat: 37.5,
-            at: Instant::now(),
-            bps: 126.0 / 60.0,
-        };
-        assert!(l.follow(&line, Instant::now()));
-        let s = l.link.capture_session_state();
-        assert!((s.tempo() - 126.0).abs() < 0.01);
-        std::thread::sleep(Duration::from_millis(100));
-        for q in [16.0, 4.0] {
-            let (now, at) = (l.link.now(), Instant::now());
-            let p = s.phase_at_time(now, Beats::from_f64(q)).to_f64();
-            let want = line.beat_at(at).rem_euclid(q);
-            assert!((p - want).abs() < 0.01, "quantum {q}: {p} {want}");
+    fn resync_again_after_one_by_hand_or_a_lost_press() {
+        let mut r = Resync::default();
+        assert!(!r.on(&t(384)));
+        // Pressed in Resolume somewhere in the phrase: its count moved.
+        r.reported(Instant::now());
+        assert!(!r.on(&t(400)));
+        assert!(r.on(&t(768)));
+        // Not reported: lost, pressed again a few times, then left alone (Resolume may not be there at all).
+        for k in 3..3 + RETRIES as i64 {
+            assert!(r.on(&t(k * 384)), "retry at phrase {k}");
         }
-        assert!(!l.follow(&line, Instant::now()), "nothing to correct");
+        assert!(!r.on(&t(6 * 384)));
+        // Retries used up, then pressed by hand: retries anew.
+        r.reported(Instant::now());
+        assert!(r.on(&t(7 * 384)));
+        assert!(r.on(&t(8 * 384)), "lost again: retried");
+        // Reported in time: done.
+        r.restart();
+        assert!(r.on(&t(10 * 384)));
+        r.reported(Instant::now());
+        assert!(!r.on(&t(11 * 384)));
     }
 }
