@@ -57,6 +57,9 @@ pub enum ClockEvent {
     /// Resolume tempo clock only (SPEC §3.1): `at` is beat 1, running sequences jump to their
     /// start. The next tick follows one tick interval later.
     Resync { at: Instant },
+    /// Shifted MIDI clock and deck clock only (SPEC §18): the next tick is this many ticks into the bar count.
+    /// `synced`: that count comes from the music (a MIDI Start, a deck's beat grid), not from the first tick.
+    BarPhase { ticks: u64, synced: bool },
 }
 
 #[derive(Debug, thiserror::Error)]
