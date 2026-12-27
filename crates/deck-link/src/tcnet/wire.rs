@@ -259,6 +259,8 @@ pub fn parse_time(b: &[u8]) -> Option<[LayerTime; LAYERS]> {
 pub struct Metrics {
     pub layer: u8,
     pub state: u8,
+    /// This layer is the sync master.
+    pub sync_master: bool,
     pub length_ms: u32,
     pub position_ms: u32,
     pub speed: u32,
@@ -270,6 +272,7 @@ pub fn parse_metrics(b: &[u8]) -> Option<Metrics> {
     (b.len() >= 122).then(|| Metrics {
         layer: b[25],
         state: b[27],
+        sync_master: b[29] != 0,
         length_ms: u32le(b, 32),
         position_ms: u32le(b, 36),
         speed: u32le(b, 40),

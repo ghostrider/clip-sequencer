@@ -519,6 +519,8 @@ fn on_packet(node: &Node, st: &Mutex<State>, ev: &Events, pk: &Packet) {
                     deck: d,
                     seconds: l.time_ms as f64 / 1000.0,
                     bpm: s.layers[d as usize].bpm,
+                    beat: None,
+                    at: s.last_time,
                 });
             }
         }
@@ -564,6 +566,7 @@ fn on_packet(node: &Node, st: &Mutex<State>, ev: &Events, pk: &Packet) {
                 );
                 s.warn("bpm", &msg);
             }
+            ev.mixer(|x| x.set_master(m.layer, m.sync_master));
             let ly = &mut s.layers[m.layer as usize];
             ly.bpm = bpm_of(m.bpm_raw);
             ly.speed = if m.speed == 0 { 32768 } else { m.speed };

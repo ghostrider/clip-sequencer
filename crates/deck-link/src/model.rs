@@ -43,6 +43,12 @@ pub struct DeckPosition {
     pub seconds: f64,
     /// Current tempo on the deck.
     pub bpm: f64,
+    /// Beat at the playhead as the device counts it (StageLinQ sends it; else it comes from the track's grid).
+    #[serde(skip)]
+    pub beat: Option<f64>,
+    /// When it was received.
+    #[serde(skip)]
+    pub at: Option<std::time::Instant>,
 }
 
 /// The DJ mixer, as far as the device reports it (sent when it changes). Values 0..1.
@@ -59,6 +65,37 @@ pub struct Mixer {
     pub faders: BTreeMap<u8, f64>,
     /// How audible each deck is, as the device works it out (TCNet's on-air value); empty if not reported.
     pub on_air: BTreeMap<u8, f64>,
+    /// The deck the device calls its tempo master.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master: Option<u8>,
+}
+
+impl Mixer {
+    /// How audible a deck is (0..1), None if the device doesn't say: its on-air value, or the channel fader times
+    /// the crossfader where the deck's side is known. The Decks tab works it out the same way.
+    pub fn level(&self, deck: u8) -> Option<f64> {
+        if !self.on_air.is_empty() {
+            return Some(self.on_air.get(&deck).copied().unwrap_or(0.0));
+        }
+        let gain = match (self.crossfader, self.sides.get(&deck)) {
+            // Full up to the middle, then down to 0 at the far side.
+            (Some(x), Some(side)) if *side != 0 => {
+                let away = if *side < 0 { x } else { 1.0 - x };
+                (2.0 * (1.0 - away)).min(1.0)
+            }
+            _ => 1.0,
+        };
+        self.faders.get(&deck).map(|f| f * gain)
+    }
+    /// A deck says whether it is the tempo master. Returns whether that is news.
+    pub(crate) fn set_master(&mut self, deck: u8, on: bool) -> bool {
+        let new = match (on, self.master) {
+            (true, _) => Some(deck),
+            (false, Some(m)) if m == deck => None,
+            (false, m) => m,
+        };
+        std::mem::replace(&mut self.master, new) != new
+    }
 }
 
 /// A waveform of the whole track: `points` columns, `bands.len()` values per column (0..255, interleaved).
@@ -85,6 +122,24 @@ pub struct Marker {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Grid {
     pub markers: Vec<Marker>,
+}
+
+impl Grid {
+    /// The beat at a track time; the tempo of the first and last part goes on outside the markers.
+    pub fn beat_at(&self, seconds: f64) -> Option<f64> {
+        let m = &self.markers;
+        if m.len() < 2 {
+            return None;
+        }
+        let i = m[1..m.len() - 1]
+            .iter()
+            .take_while(|x| seconds >= x.seconds)
+            .count();
+        let (a, b) = (m[i], m[i + 1]);
+        let bps = (b.beat - a.beat) as f64 / (b.seconds - a.seconds);
+        bps.is_finite()
+            .then_some(a.beat as f64 + (seconds - a.seconds) * bps)
+    }
 }
 
 /// Analysis of a track, as far as the device offers it.
@@ -206,5 +261,43 @@ impl Events {
                 all.insert(p.deck, p);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beats_from_the_grid() {
+        let m = |seconds, beat| Marker { seconds, beat };
+        let g = Grid {
+            markers: vec![m(0.5, 0), m(2.5, 4), m(3.5, 8)],
+        };
+        assert_eq!(g.beat_at(0.0), Some(-1.0));
+        assert_eq!(g.beat_at(1.5), Some(2.0));
+        assert_eq!(g.beat_at(3.0), Some(6.0));
+        assert_eq!(g.beat_at(4.5), Some(12.0));
+        assert_eq!(Grid { markers: vec![] }.beat_at(1.0), None);
+    }
+
+    #[test]
+    fn levels_and_master() {
+        let mut m = Mixer {
+            crossfader: Some(0.75),
+            sides: BTreeMap::from([(1, -1), (2, 1)]),
+            faders: BTreeMap::from([(1, 1.0), (2, 0.8), (3, 0.4)]),
+            ..Mixer::default()
+        };
+        assert_eq!(
+            [1, 2, 3, 4].map(|d| m.level(d)),
+            [Some(0.5), Some(0.8), Some(0.4), None]
+        );
+        assert!(m.set_master(2, true));
+        assert!(!m.set_master(1, false));
+        assert!(m.set_master(2, false));
+        assert_eq!(m.master, None);
+        m.on_air.insert(1, 0.3);
+        assert_eq!((m.level(1), m.level(2)), (Some(0.3), Some(0.0)));
     }
 }
