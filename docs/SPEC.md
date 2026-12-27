@@ -1080,6 +1080,7 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
 
 **Decks**
 - Decks 1 and 2 are always shown; a source with four decks gives a 2×2 grid. An empty deck keeps its place.
+  TCNet always reports four layers: 3 and 4 show once they had a track, until then decks 1 and 2 are stacked.
 - Per deck: title, artist, play state, time / length, bar.beat, BPM with pitch, a zoom view (12 s each side of
   the playhead, wheel or +/− to zoom, 1..60 s) and an overview of the whole track (played part darkened, zoom view
   framed).

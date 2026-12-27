@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Pioneer (TCNet) with two decks:** they are shown one above the other over the full width; decks 3 and 4 appear
+  once they have a track.
 - **bars ◀ ▶** in the Decks tab is remembered by the app instead of the browser, and moves beat 1 for the clock too.
 
 ## [0.6.0] - 2026-12-23

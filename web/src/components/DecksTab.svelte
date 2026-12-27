@@ -60,8 +60,19 @@
 
   const view = $derived(app.deckLink);
   const states = $derived(new Map((view?.decks ?? []).map((d) => [d.deck, d])));
+  /** TCNet always reports 4 layers: decks 3 and 4 count as there once they had a track (until the source changes). */
+  let used = $state<number[]>([]);
+  $effect(() => {
+    void view?.source;
+    untrack(() => (used = []));
+  });
+  $effect(() => {
+    for (const s of states.values()) if (s.loaded && !untrack(() => used).includes(s.deck)) used.push(s.deck);
+  });
   /** Decks 1 and 2 always (nothing jumps when tracks change), more when the device has them. */
-  const deckNums = $derived([...new Set([1, 2, ...states.keys()])].sort((a, b) => a - b));
+  const deckNums = $derived(
+    [...new Set([1, 2, ...[...states.keys()].filter((n) => view?.source !== 'tcnet' || used.includes(n))])].sort((a, b) => a - b),
+  );
 
   // ---- Mixer: fader levels, crossfader, on air ----
   const mixer = $derived(app.deckMixer);
