@@ -174,6 +174,9 @@ pub struct Settings {
     pub clock_shift_ms: ClockShifts,
     #[serde(default, skip_serializing_if = "is_default")]
     pub clock_out: ClockOutputs,
+    /// Video Library (SPEC §19): ffmpeg set by hand (the file or its folder); `None` = found on PATH.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ffmpeg_path: Option<PathBuf>,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -268,6 +271,7 @@ mod tests {
                 midi: vec!["A".into(), "B".into()],
                 resync: true,
             },
+            ffmpeg_path: Some(PathBuf::from("C:/ffmpeg/bin")),
         };
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);

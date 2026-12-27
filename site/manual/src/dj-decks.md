@@ -1,6 +1,6 @@
 # Following the DJ decks
 
-The **Decks** tab (or **Ctrl+5**) shows what the DJ's players are playing, live: the track on each deck, its
+The **Decks** tab (or **Ctrl+4**) shows what the DJ's players are playing, live: the track on each deck, its
 waveform, the beat grid with bar numbers and where the playhead is. It is meant for the visual operator next to the
 DJ: you see a break or a drop coming before you hear it. The sequencer only reads from the DJ gear; it never changes
 anything on it.
@@ -93,7 +93,7 @@ second half of a break came out as a build: select it and press **4**.
 
 ## The Audio Library tab
 
-**Audio Library** (Ctrl+6) lists every track in the library: search by title or artist, filter by status (draft, done),
+**Audio Library** (Ctrl+5) lists every track in the library: search by title or artist, filter by status (draft, done),
 by tracks with audio or tracks seen on a DJ deck. Under the list you import a stem tagger folder or add a single
 WAV file; give its BPM and it is analysed straight away (beat grid, kicks, snares, hats, structure).
 

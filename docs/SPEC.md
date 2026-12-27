@@ -634,8 +634,9 @@ Single screen, everything controlled from here (no separate live view).
 
 ### 9.1 Top bar
 - The Clip Sequencer logo mark (`logo/cs_logo.png`, decided 2026-11-26), composition name.
-- **View tabs**, left to right: Sequencer (Ctrl+1), LUTs (Ctrl+2, §14), Decks (Ctrl+5, §16), Library (Ctrl+6, §17),
-  Stems (Experimental) (Ctrl+4, M30), Console (Ctrl+3). The shortcuts keep the order the tabs were added in; the View
+- **View tabs**, left to right: Sequencer (Ctrl+1), Video Library (Ctrl+2, §19), LUTs (Ctrl+3, §14), Decks (Ctrl+4, §16),
+  Audio Library (Ctrl+5, §17), Stems (Experimental) (Ctrl+6, M30), Console (Ctrl+7). The shortcuts follow the bar's
+  order (decided 2026-12-27; before, they kept the order the tabs were added in); the View
   menu lists the tabs in the bar's order. "(Experimental)" stays in the Stems tab's name until M30 is done.
 - **Deck tabs** (see 7.2): selected tab = what is shown; `LIVE` badge = active deck in Resolume.
 - **Stop all** (always visible).
@@ -967,7 +968,7 @@ comments; other keywords are ignored. It becomes the base table, resampled to 33
   the WebSocket. **Rename** points the effects using the old file at the new one, and removes the old files 2 s
   later. **Delete** removes the files; the UI asks first and says how many effects use it.
 
-### 14.4 LUTs tab (Ctrl+2)
+### 14.4 LUTs tab (Ctrl+3)
 
 - Left: the library (name, "used by N LUT effects", "imported"), **+ New** (neutral), **Import…** (several
   `.cube` files; names from the file names, made unique).
@@ -1062,7 +1063,7 @@ user can check by hand any time; an update is installed from the app. The first 
 
 ## 16. Decks tab: what the DJ decks play (M32, decided 2026-12-23)
 
-The **Decks** tab (Ctrl+5) shows what the DJ's players are playing: track, waveform, beat grid and playhead per
+The **Decks** tab (Ctrl+4) shows what the DJ's players are playing: track, waveform, beat grid and playhead per
 deck, live. It only reads; nothing is ever sent to the DJ gear that changes it. Crate `deck-link` (own tasks,
 nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tcnet-notes.md`.
 
@@ -1265,7 +1266,7 @@ cut off our audio the shift comes out as −3.30 s and the beat offset unchanged
   waveforms put the entry's grid elsewhere than the stored offset, **Align ±n beats** sets it (`library_offset`).
   A deck whose player sends no waveform draws the entry's own (overview and detail, placed by both grids and the
   offset) and says "waveform from the library".
-- Audio Library tab (Ctrl+6, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
+- Audio Library tab (Ctrl+5, `LibraryTab.svelte`, `lib/tagger.ts`): entries on the left (search; filter draft / done /
   with audio / seen on a deck; status, source kinds and the section strip per entry; import a tagger folder; add
   a WAV with an optional BPM), the selected entry on the right. With audio it is the stem tagger moved into the
   app: band-coloured waveform and overview, kick and snare lanes (auto markers from `detected.json` with your
@@ -1323,3 +1324,56 @@ the MIDI outputs only. The app creates no MIDI ports of its own.
 **Protocol (§9.6):** `clock_out`: `{state: {deck, next, why, running, bpm, beat, outputs}, settings}`;
 `decks` has `shifts`; commands `set_clock_deck`, `set_clock_shift`, `set_clock_outputs`, `deck_shift`,
 `import_deck_shifts`; `/api/midi/ports` lists `outputs`.
+
+## 19. Video Library (M35–M38, decided 2026-12-27)
+
+The user's video clips on disk, browsed and tagged in the **Video Library** tab (Ctrl+2, after Sequencer in the
+bar). Independent of Resolume's composition (linking tags to the sequencer's clips: later).
+
+**Folders and scan.** Any number of library folders (no folder inside another). Each is scanned recursively for
+`.mov` and `.mp4` (case ignored); names starting with `.` (macOS `._*` files, hidden folders), `$RECYCLE.BIN` and
+`System Volume Information` are skipped. A scan runs on start and on request; it compares with the store:
+- same path, same size and modification time: nothing to do;
+- same path, changed: probed and screenshotted again (tags kept);
+- new path with the size and fingerprint of a missing clip: the clip moved (path updated, tags and screenshots kept);
+  fingerprint = SHA-256 of the size, the first and the last 64 KB;
+- not found any more: marked **missing** (kept with its tags; "Remove missing" deletes them). Removing a library
+  folder marks its clips missing too, so adding it again restores them.
+
+**Processing** (background, never on the engine's path): 3 workers at below-normal priority, child processes
+without a window. Per clip: `ffprobe` (duration, width, height, frame rate, codec name and tag, pixel format: alpha
+if it has an alpha channel), then `ffmpeg` writes 3 JPEG screenshots at ¼, ½ and ¾ of the duration, 480 px wide
+(`thumbs/<id>/1.jpg` … `3.jpg`). 960 px versions (`1-960.jpg`…) are made the first time the inspector asks.
+A clip that fails keeps its error (shown, "Retry failed"). Stop ends the workers after their current clip; the next
+scan carries on. ffmpeg/ffprobe: the path in the settings (`ffmpeg_path`), else `ffmpeg.exe` on `PATH`; none: the
+tab says how to install it (`winget install Gyan.FFmpeg`), not bundled.
+
+**Store:** `<data-dir>/video-library/library.db` (SQLite, WAL): `roots`, `clips` (path, root, folder relative to
+the root, name, size, mtime, fingerprint, probe results, screenshot state and version, error, missing, status,
+rating, notes), `tags` (clip, tag, `+1` added by hand / `−1` an automatic tag removed by hand), `auto_tags` (clip,
+tag, score, source; filled by M37/M38). A clip's tags = automatic ∪ added − removed: re-running auto-tagging never
+undoes the user's work.
+
+**Tags:** lower case, trimmed, inner spaces collapsed, at most 64 characters; an optional group before the first
+`:` (`content:eyes`, `mood:dark`). The tag manager renames (into an existing tag: merged) and deletes tags.
+Status `draft` / `done`, rating 0–5, notes.
+
+**Tab:** left: library folders (add by path, remove, scan, stop, progress, ffmpeg), the folder tree with clip
+counts, the tags with counts (click: must have, Alt+click: must not have; all / any). Centre: search box (filename
+contains every word typed, case ignored, e.g. `grid`), filters (length, resolution, codec, alpha, status, untagged,
+missing), sort, the clip grid (virtualised; moving across a card shows its 3 screenshots, ¼ ½ ¾). Selection:
+click, Ctrl+click, Shift+click, Ctrl+A, a frame dragged on the empty grid. Right: inspector, for one clip the 3
+screenshots at 960 px, details, tags, status, rating, notes, Show in Explorer, copy path; for several clips the
+tags they share or some have (add / remove for all), status and rating for all.
+
+**Drag to Resolume:** dragging cards out of the grid starts a native file drag (the desktop app, `drag` crate), the
+same as from Explorer: dropped on a Resolume slot, Resolume loads the file. In a browser the cards can't be dragged
+out (no file paths in a web page); there "Copy path" remains.
+
+**Protocol (§9.6):** `vlib` (folders, scan state, ffmpeg, revision); `GET /api/vlib/clips` (all clips, fetched again
+when the revision changes); `GET /vlib/thumb/{id}/{n}.jpg?size=960&v=`; commands `vlib_add_folder`,
+`vlib_remove_folder`, `vlib_scan`, `vlib_stop`, `vlib_retry_failed`, `vlib_purge_missing`, `vlib_tag`, `vlib_set`,
+`vlib_tag_rename`, `vlib_tag_delete`, `vlib_reveal`, `vlib_drag`, `vlib_set_ffmpeg`.
+
+**Auto-tagging (planned):** M37 without models: from the file and the name, colours, motion, seamless loop. M38:
+faces and eyes (YuNet), content words (CLIP, an optional download the user starts), on the CPU.

@@ -70,6 +70,8 @@ pub struct ServerCtx {
     pub beat: Arc<beat_clock::BeatClock>,
     pub clock_out: Arc<watch::Sender<ClockOut>>,
     pub library: Arc<crate::library::Library>,
+    /// Video Library (SPEC §19): every UI gets its state (`vlib`); the clips over `GET /api/vlib/clips`.
+    pub vlib: Arc<crate::vlib::VideoLibrary>,
 }
 
 /// The clock settings besides the source, as sent to every UI with the clock's state (`clock_out`).
@@ -121,9 +123,15 @@ impl From<&Settings> for Appearance {
 /// Window actions the UI asks the desktop shell for: the page's menu bar and Ctrl+Q / the zoom keys
 /// (the desktop app has no native menu). Without a shell (headless, browser UI) only `Quit` is used: it stops
 /// the app when `ServerCtx::quit` is set; the rest is ignored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellAction {
+    /// Video Library: drag these files out of the window, like from Explorer (sent by the app, not the UI).
+    #[serde(skip)]
+    DragFiles {
+        files: Vec<std::path::PathBuf>,
+        image: Option<std::path::PathBuf>,
+    },
     Quit,
     ZoomIn,
     ZoomOut,
@@ -159,6 +167,8 @@ pub fn router(ctx: ServerCtx) -> Router {
         .route("/api/library/audio", get(library_audio))
         .route("/api/library/waveform", get(library_waveform))
         .route("/api/library/align", get(library_align))
+        .route("/api/vlib/clips", get(vlib_clips))
+        .route("/vlib/thumb/{id}/{file}", get(vlib_thumb))
         .route("/thumbs/clip/{file}", get(clip_thumb))
         .route("/thumbs/seq/{file}", get(seq_thumb))
         .route("/plugin/v1/view.txt", get(plugin_view))
@@ -455,6 +465,55 @@ enum ClientMsg {
     Shell {
         action: ShellAction,
     },
+    /// Video Library (SPEC §19): add a library folder (then scanned).
+    VlibAddFolder {
+        path: String,
+    },
+    /// Remove a library folder (its clips are kept as missing).
+    VlibRemoveFolder {
+        id: i64,
+    },
+    VlibScan,
+    VlibStop,
+    VlibRetryFailed,
+    VlibPurgeMissing,
+    /// Add and remove tags on these clips.
+    VlibTag {
+        ids: Vec<i64>,
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        remove: Vec<String>,
+    },
+    /// Status, rating, notes of these clips (absent: unchanged).
+    VlibSet {
+        ids: Vec<i64>,
+        #[serde(default)]
+        status: Option<String>,
+        #[serde(default)]
+        rating: Option<i64>,
+        #[serde(default)]
+        notes: Option<String>,
+    },
+    VlibTagRename {
+        from: String,
+        to: String,
+    },
+    VlibTagDelete {
+        tag: String,
+    },
+    /// Show the clip's file in Explorer.
+    VlibReveal {
+        id: i64,
+    },
+    /// Start a file drag of these clips (desktop app).
+    VlibDrag {
+        ids: Vec<i64>,
+    },
+    /// ffmpeg's path (`null`: look for it on PATH).
+    VlibSetFfmpeg {
+        path: Option<String>,
+    },
     /// Console tab opened: snapshot, then live records (M12 E).
     LogSubscribe,
     LogUnsubscribe,
@@ -624,6 +683,7 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
         (ctx.decks.status(), ctx.decks.decks(), ctx.decks.source());
     let mut library = ctx.library.subscribe();
     let lib = ctx.library.clone();
+    let mut vlib = ctx.vlib.subscribe();
     let (mut beat_view, mut clock_out) = (ctx.beat.view(), ctx.clock_out.subscribe());
     let mut shift_changes = ctx.deck_shifts.subscribe();
     let deck_shifts = ctx.deck_shifts.clone();
@@ -663,6 +723,10 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
             msg("luts", &ctx.luts.view())
         },
         clock_out_msg(&mut beat_view, &mut clock_out),
+        {
+            vlib.borrow_and_update();
+            msg("vlib", &ctx.vlib.view())
+        },
     ];
     for m in first {
         if socket.send(m).await.is_err() {
@@ -715,6 +779,13 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                 let mixer = m.borrow_and_update().clone();
                 msg("deck_mixer", &mixer)
             }
+            r = vlib.changed() => match r {
+                Ok(()) => {
+                    vlib.borrow_and_update();
+                    msg("vlib", &ctx.vlib.view())
+                }
+                Err(_) => return,
+            },
             r = library.changed() => match r {
                 Ok(()) => {
                     library.borrow_and_update();
@@ -781,6 +852,24 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::LibraryAddFile { .. }),
                     ) => {
                         library_command(&ctx, cmd);
+                        continue;
+                    }
+                    Ok(
+                        cmd @ (ClientMsg::VlibAddFolder { .. }
+                        | ClientMsg::VlibRemoveFolder { .. }
+                        | ClientMsg::VlibScan
+                        | ClientMsg::VlibStop
+                        | ClientMsg::VlibRetryFailed
+                        | ClientMsg::VlibPurgeMissing
+                        | ClientMsg::VlibTag { .. }
+                        | ClientMsg::VlibSet { .. }
+                        | ClientMsg::VlibTagRename { .. }
+                        | ClientMsg::VlibTagDelete { .. }
+                        | ClientMsg::VlibReveal { .. }
+                        | ClientMsg::VlibDrag { .. }
+                        | ClientMsg::VlibSetFfmpeg { .. }),
+                    ) => {
+                        vlib_command(&ctx, cmd);
                         continue;
                     }
                     Ok(
@@ -1085,6 +1174,153 @@ struct LibraryQuery {
     id: Uuid,
 }
 
+/// Video Library commands (SPEC §19), off the session's task (they touch the store or start processes); errors and
+/// results people should see become notices.
+fn vlib_command(ctx: &ServerCtx, cmd: ClientMsg) {
+    let lib = ctx.vlib.clone();
+    let commands = ctx.commands.clone();
+    let shell = ctx.shell.clone();
+    tokio::task::spawn_blocking(move || {
+        let notice = |m: String| {
+            let _ = commands.send(EngineCommand::Notice(m));
+        };
+        let r: Result<Option<String>, String> = match cmd {
+            ClientMsg::VlibAddFolder { path } => lib
+                .add_folder(&path)
+                .map(|p| Some(format!("Video Library: {p} added, scanning"))),
+            ClientMsg::VlibRemoveFolder { id } => lib.remove_folder(id).map(|_| None),
+            ClientMsg::VlibScan => {
+                lib.scan();
+                Ok(None)
+            }
+            ClientMsg::VlibStop => {
+                lib.stop();
+                Ok(None)
+            }
+            ClientMsg::VlibRetryFailed => lib.retry_failed().map(|_| None),
+            ClientMsg::VlibPurgeMissing => lib
+                .purge_missing()
+                .map(|n| Some(format!("Video Library: {n} missing clips removed"))),
+            ClientMsg::VlibTag { ids, add, remove } => lib.tag(&ids, &add, &remove).map(|_| None),
+            ClientMsg::VlibSet {
+                ids,
+                status,
+                rating,
+                notes,
+            } => lib
+                .set(&ids, status.as_deref(), rating, notes.as_deref())
+                .map(|_| None),
+            ClientMsg::VlibTagRename { from, to } => lib
+                .rename_tag(&from, &to)
+                .map(|n| Some(format!("Video Library: tag {from} renamed to {to} on {n} clips"))),
+            ClientMsg::VlibTagDelete { tag } => lib
+                .delete_tag(&tag)
+                .map(|n| Some(format!("Video Library: tag {tag} removed from {n} clips"))),
+            ClientMsg::VlibReveal { id } => match lib.path_of(id) {
+                Some(p) => reveal(&p).map(|_| None),
+                None => Err("Video Library: no such clip".into()),
+            },
+            ClientMsg::VlibDrag { ids } => match (&shell, lib.files(&ids)) {
+                (_, Err(e)) => Err(e),
+                (_, Ok((files, _))) if files.is_empty() => {
+                    Err("Video Library: the clip's file is not there".into())
+                }
+                (Some(shell), Ok((files, image))) => {
+                    let _ = shell.send(ShellAction::DragFiles { files, image });
+                    Ok(None)
+                }
+                (None, Ok(_)) => Err(
+                    "Video Library: dragging into Resolume works in the desktop app; here use Copy path".into(),
+                ),
+            },
+            ClientMsg::VlibSetFfmpeg { path } => lib.set_ffmpeg(path.as_deref()).map(|_| None),
+            _ => Ok(None),
+        };
+        match r {
+            Ok(Some(m)) => notice(m),
+            Ok(None) => {}
+            Err(e) => notice(e),
+        }
+    });
+}
+
+/// Explorer with `file` selected.
+fn reveal(file: &std::path::Path) -> Result<(), String> {
+    let mut cmd = std::process::Command::new("explorer.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(format!("/select,\"{}\"", file.display()));
+    }
+    #[cfg(not(windows))]
+    cmd.arg(file);
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Show in Explorer: {e}"))
+}
+
+/// Every clip of the Video Library (the UI fetches them again when `vlib.rev` changes).
+async fn vlib_clips(State(ctx): State<ServerCtx>) -> Response {
+    let lib = ctx.vlib.clone();
+    match tokio::task::spawn_blocking(move || (lib.view().rev, lib.clips())).await {
+        Ok((rev, Ok(clips))) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(json!({ "rev": rev, "clips": clips })),
+        )
+            .into_response(),
+        Ok((_, Err(e))) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct VlibThumbQuery {
+    #[serde(default)]
+    size: Option<u32>,
+    #[serde(default)]
+    v: Option<String>,
+}
+
+/// Screenshot `n` of a clip, `/vlib/thumb/{id}/{n}.jpg`; `size=960`: the large one (made on first use).
+async fn vlib_thumb(
+    State(ctx): State<ServerCtx>,
+    Path((id, file)): Path<(i64, String)>,
+    Query(q): Query<VlibThumbQuery>,
+) -> Response {
+    let Some(n) = file
+        .strip_suffix(".jpg")
+        .and_then(|s| s.parse::<u32>().ok())
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let large = q.size.is_some_and(|s| s > crate::vlib::THUMB_W);
+    let lib = ctx.vlib.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        lib.thumb(id, n, large)
+            .and_then(|p| std::fs::read(&p).map_err(|e| e.to_string()))
+    })
+    .await;
+    match r {
+        Ok(Ok(jpg)) => (
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (
+                    header::CACHE_CONTROL,
+                    if q.v.is_some() {
+                        "public, max-age=31536000, immutable"
+                    } else {
+                        "no-cache"
+                    },
+                ),
+            ],
+            jpg,
+        )
+            .into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 /// A whole library entry, with the kick/snare overrides the `library` message leaves out (Library tab).
 async fn library_entry(State(ctx): State<ServerCtx>, Query(q): Query<LibraryQuery>) -> Response {
     match ctx.library.get(q.id) {
@@ -1370,7 +1606,20 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::LibraryUnlink { .. }
         | ClientMsg::LibraryOffset { .. }
         | ClientMsg::LibraryAnalyse { .. }
-        | ClientMsg::LibraryAddFile { .. } => return,
+        | ClientMsg::LibraryAddFile { .. }
+        | ClientMsg::VlibAddFolder { .. }
+        | ClientMsg::VlibRemoveFolder { .. }
+        | ClientMsg::VlibScan
+        | ClientMsg::VlibStop
+        | ClientMsg::VlibRetryFailed
+        | ClientMsg::VlibPurgeMissing
+        | ClientMsg::VlibTag { .. }
+        | ClientMsg::VlibSet { .. }
+        | ClientMsg::VlibTagRename { .. }
+        | ClientMsg::VlibTagDelete { .. }
+        | ClientMsg::VlibReveal { .. }
+        | ClientMsg::VlibDrag { .. }
+        | ClientMsg::VlibSetFfmpeg { .. } => return,
     };
     let _ = ctx.commands.send(engine_cmd);
 }

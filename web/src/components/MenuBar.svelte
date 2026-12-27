@@ -36,11 +36,12 @@
       label: 'View',
       items: [
         { label: 'Sequencer', hint: 'Ctrl+1', run: () => app.setTab('sequencer') },
-        { label: 'LUTs', hint: 'Ctrl+2', run: () => app.setTab('luts') },
-        { label: 'Decks', hint: 'Ctrl+5', run: () => app.setTab('decks') },
-        { label: 'Library', hint: 'Ctrl+6', run: () => app.setTab('library') },
-        { label: 'Stems (Experimental)', hint: 'Ctrl+4', run: () => app.setTab('stems') },
-        { label: 'Console', hint: 'Ctrl+3', run: () => app.setTab('console') },
+        { label: 'Video Library', hint: 'Ctrl+2', run: () => app.setTab('video') },
+        { label: 'LUTs', hint: 'Ctrl+3', run: () => app.setTab('luts') },
+        { label: 'Decks', hint: 'Ctrl+4', run: () => app.setTab('decks') },
+        { label: 'Audio Library', hint: 'Ctrl+5', run: () => app.setTab('library') },
+        { label: 'Stems (Experimental)', hint: 'Ctrl+6', run: () => app.setTab('stems') },
+        { label: 'Console', hint: 'Ctrl+7', run: () => app.setTab('console') },
         'sep',
         ...([null, 8, 16, 32] as const).map((every) => ({
           label: `${app.appearance.guide_lines === every ? '✓ ' : '\u2003'}${every ? `Guide lines every ${every} bars` : 'No guide lines'}`,

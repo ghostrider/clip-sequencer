@@ -187,6 +187,7 @@ async fn start(app: AppHandle, config: Config) {
                     &handle,
                     concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new/choose"),
                 ),
+                ShellAction::DragFiles { files, image } => drag_files(&handle, files, image),
             }
         }
     });
@@ -617,6 +618,34 @@ fn open_data_dir(app: &AppHandle) {
         .open_path(shell.data_dir.to_string_lossy(), None::<&str>)
     {
         log::warn!("could not open {}: {e}", shell.data_dir.display());
+    }
+}
+
+/// Video Library (SPEC §19): a native file drag of `files`, the same as from Explorer, so Resolume loads them when
+/// they are dropped on a slot. The page asks while the mouse button is still down; OLE wants the main thread.
+fn drag_files(app: &AppHandle, files: Vec<std::path::PathBuf>, image: Option<std::path::PathBuf>) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    let w = window.clone();
+    let n = files.len();
+    let started = window.run_on_main_thread(move || {
+        let image = image.map_or(drag::Image::Raw(Vec::new()), drag::Image::File);
+        let done = move |result: drag::DragResult, _: drag::CursorPosition| {
+            log::debug!("video library: drag of {n} clips: {result:?}");
+        };
+        if let Err(e) = drag::start_drag(
+            &w,
+            drag::DragItem::Files(files),
+            image,
+            done,
+            drag::Options::default(),
+        ) {
+            log::warn!("video library: drag: {e}");
+        }
+    });
+    if let Err(e) = started {
+        log::warn!("video library: drag: {e}");
     }
 }
 

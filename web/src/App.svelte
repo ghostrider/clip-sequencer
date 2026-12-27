@@ -19,6 +19,7 @@
   import StemsTab from './components/StemsTab.svelte';
   import DecksTab from './components/DecksTab.svelte';
   import LibraryTab from './components/LibraryTab.svelte';
+  import VideoLibraryTab from './components/VideoLibraryTab.svelte';
   import Splitter from './components/Splitter.svelte';
 
   // Panel widths of the Sequencer tab (drag the handles; remembered in this browser / window).
@@ -56,9 +57,9 @@
         return;
       }
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
       e.preventDefault();
-      app.setTab(({ '1': 'sequencer', '2': 'luts', '3': 'console', '4': 'stems', '5': 'decks', '6': 'library' } as const)[e.key as '1']);
+      app.setTab(({ '1': 'sequencer', '2': 'video', '3': 'luts', '4': 'decks', '5': 'library', '6': 'stems', '7': 'console' } as const)[e.key as '1']);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
@@ -139,6 +140,8 @@
     <DecksTab />
   {:else if app.tab === 'library'}
     <LibraryTab />
+  {:else if app.tab === 'video'}
+    <VideoLibraryTab />
   {:else}
     <div class="body seq-body" style:--left-w="{widths.left}px" style:--right-w="{widths.right}px">
       <SequenceList />

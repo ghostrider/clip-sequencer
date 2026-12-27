@@ -414,6 +414,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                 update: update.clone(),
                 decks: decks.clone(),
                 library,
+                vlib: crate::vlib::VideoLibrary::open(&data_dir),
                 deck_shifts,
                 beat: beat.clone(),
                 clock_out: std::sync::Arc::new(

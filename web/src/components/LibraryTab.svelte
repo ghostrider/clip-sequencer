@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Library tab (Ctrl+6, SPEC §17): the track library. Left: entries (search, filter, import, add a WAV, delete).
+  // Audio Library tab (Ctrl+5, SPEC §17): the track library. Left: entries (search, filter, import, add a WAV, delete).
   // Right: the selected entry in the stem tagger's editor (lib/tagger.ts): waveform, kick/snare lanes, structure,
   // markers, kick patterns, playback with clicks; names, status, grid, analysis, sources, notes.
   import { onDestroy } from 'svelte';

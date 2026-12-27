@@ -4,11 +4,12 @@
 import { applyTheme, resolveTheme } from './themes';
 import type {
   Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
-  Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, When,
+  Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, VlibView, When,
 } from './types';
 
-/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console, Ctrl+4 Stems, Ctrl+5 Decks, Ctrl+6 Library. */
-export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library';
+/** Top-level tabs, in the bar's order: Ctrl+1 Sequencer, Ctrl+2 Video Library, Ctrl+3 LUTs, Ctrl+4 Decks,
+ * Ctrl+5 Audio Library, Ctrl+6 Stems, Ctrl+7 Console. */
+export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library' | 'video';
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
@@ -65,6 +66,8 @@ class AppState {
   deckMixer = $state<DeckMixer | null>(null);
   /** The track library (SPEC §17), from the `library` message. */
   library = $state<LibraryView | null>(null);
+  /** Video Library (SPEC §19): folders, scan, ffmpeg; the clips themselves are fetched by the tab. */
+  vlib = $state<VlibView | null>(null);
   /** The LUT library (SPEC §14), from the `luts` message. */
   luts = $state<LutsView | null>(null);
   /** LUT selected in the LUT tab. */
@@ -156,6 +159,7 @@ class AppState {
       else if (msg.type === 'deck_positions') this.onDeckPositions?.(msg.data);
       else if (msg.type === 'deck_mixer') this.deckMixer = msg.data;
       else if (msg.type === 'library') this.library = msg.data;
+      else if (msg.type === 'vlib') this.vlib = msg.data;
       else if (msg.type === 'update') {
         this.update = msg.data;
         // The start-up check found something to offer, or an install runs: show the dialog.

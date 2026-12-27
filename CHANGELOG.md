@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Video Library tab** (Ctrl+2): add one or more folders with your clips; every `.mov` and `.mp4` in them (and
+  their subfolders) gets three screenshots, at ¼, ½ and ¾ of its length (needs ffmpeg, `winget install
+  Gyan.FFmpeg`). Browse by folder, search the file names, filter by length, size, codec, alpha, status and rating.
+  Tag clips, several at once, rate them and mark them done; rename, merge and delete tags. In the desktop app,
+  drag clips onto a slot in Resolume to load them, like from Explorer.
 - **The DJ decks as the clock:** the sequencer follows the beat and the bars of what the DJ plays. **Use as clock**
   on a deck, or automatically the tempo master, else the loudest deck. It changes over on the first beat of a bar.
 - **Clock outputs**, several at the same time (Preferences → Clock outputs): **MIDI clock** to any MIDI ports (with
@@ -22,15 +27,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The **Library** tab is now called **Audio Library**.
+- **Tab order and shortcuts:** Sequencer (Ctrl+1), Video Library (Ctrl+2), LUTs (Ctrl+3), Decks (Ctrl+4), Audio
+  Library (Ctrl+5), Stems (Ctrl+6), Console (Ctrl+7). The shortcuts now follow the tabs from left to right.
+- **Resync in Resolume** puts Resolume's 4 bars right again by itself: after a Resync pressed in Resolume (by hand or
+  a mapping) and after a press of the app's that Resolume did not report, it presses again on the next beat 1 of 16.
+
 - **Pioneer (TCNet) with two decks:** they are shown one above the other over the full width; decks 3 and 4 appear
   once they have a track.
 - **bars ◀ ▶** in the Decks tab is remembered by the app instead of the browser, and moves beat 1 for the clock too.
 
 ## [0.6.0] - 2026-12-23
-- The **Library** tab is now called **Audio Library**.
-- **Resync in Resolume** puts Resolume's 4 bars right again by itself: after a Resync pressed in Resolume (by hand or
-  a mapping) and after a press of the app's that Resolume did not report, it presses again on the next beat 1 of 16.
-
 
 ### Added
 

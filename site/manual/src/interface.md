@@ -11,9 +11,10 @@ go back to the default width. The app remembers the widths.
 
 ![Top bar](images/top-bar.png)
 
-- The **logo** and the tabs **Sequencer | LUTs | Decks | Library | Stems (Experimental) | Console**
-  (Ctrl+1 / Ctrl+2 / Ctrl+5 / Ctrl+6 / Ctrl+4 / Ctrl+3). The LUTs tab edits colour LUTs for Resolume
-  ([Colour LUTs](luts.md)). Decks shows what the DJ's players play and Library holds your tagged tracks
+- The **logo** and the tabs **Sequencer | Video Library | LUTs | Decks | Audio Library | Stems (Experimental) |
+  Console** (Ctrl+1 to Ctrl+7, left to right). Video Library shows and tags your video clips
+  ([The Video Library](video-library.md)). The LUTs tab edits colour LUTs for Resolume
+  ([Colour LUTs](luts.md)). Decks shows what the DJ's players play and Audio Library holds your tagged tracks
   ([Following the DJ decks](dj-decks.md)). Stems is experimental: it only reserves the place for per-stem control
   signals from the DJ output and does nothing yet. The Console tab shows the log; a red number on it counts new errors.
 - **Composition**: the name of the composition open in Resolume. Sequences are saved per composition.

@@ -549,6 +549,31 @@ Decks tab first.
 - [ ] Live, MIDI: BeatStep Pro and KeyStep with Song Position; shift against the projector.
 - [ ] Live, TCNet: sync master byte 29 and whether the BPM includes the pitch, on a real Bridge.
 
+## M35 — Video Library: folders, scan, screenshots, browse (requested by Uli 2026-12-27, SPEC §19)  ✓ built 2026-12-27
+- [x] Library folders (several), saved; recursive scan for `.mov` / `.mp4` (skips `._*`, hidden folders); new,
+      changed, moved (fingerprint) and missing clips.
+- [x] ffprobe (length, size, frame rate, codec, alpha) and 3 screenshots at ¼, ½, ¾ with ffmpeg: background
+      workers at low priority, progress, stop / resume, errors per clip. ffmpeg found on PATH or set by hand.
+- [x] SQLite store `<data-dir>/video-library/library.db`, screenshots in `thumbs/`; 960 px on demand.
+- [x] Video Library tab (Ctrl+7): folder tree, clip grid (hover shows the 3 screenshots), inspector, Show in
+      Explorer.
+- [ ] Drag clips from the grid into Resolume like from Explorer (desktop app, native drag; built, not yet tried with Resolume).
+- [ ] Live: a full scan of `D:\video_library\encoded_library` (3,379 clips); drop into a Resolume slot.
+
+## M36 — Video Library: tagging and search (requested by Uli 2026-12-27, SPEC §19)  ✓ done 2026-12-27
+- [x] Tags (optional `group:` prefix) with autocomplete; several clips at once (Ctrl/Shift click, frame).
+- [x] Tags by hand on top of automatic ones (added / removed), so auto-tagging (M37) never overwrites them.
+- [x] Search: filename contains (all words), tags (all / any / not), folder, length, resolution, codec, alpha,
+      status, untagged, missing.
+- [x] Tag manager: rename (merges), delete. Status draft / done, rating, notes.
+
+## M37 — Video Library: auto-tagging without models (SPEC §19, planned)
+- [ ] From the file (resolution, portrait, alpha, frame rate, length, codec) and the name / folder (suggestions).
+- [ ] Colours (main colours, warm / cold, dark / bright, saturated / mono, black background), motion, seamless loop.
+
+## M38 — Video Library: auto-tagging with models (SPEC §19, planned)
+- [ ] Faces and eyes (YuNet); content words with CLIP (optional download, started by the user); pure-Rust ONNX.
+
 ## M14 — In-app update (SPEC §15) — see above, now part of 0.5 with full replacement
 
 ## Release 0.5.0 — before tagging
