@@ -301,6 +301,8 @@ pub struct Engine {
     phase_synced: bool,
     /// The scheduler's bar phase comes from a MIDI Start or a Resync, not the first tick (SPEC §3.2).
     bar_synced: bool,
+    /// Beat within 4 bars, 1..=16, at the last tick (beat indicator, SPEC §9.5).
+    beat: Option<u8>,
     last_resync: Option<Instant>,
     ws_connected: bool,
     rest_ok: bool,
@@ -397,6 +399,7 @@ impl Engine {
             rec_scope: RecordScope::default(),
             phase_synced: false,
             bar_synced: false,
+            beat: None,
             last_resync: None,
             ws_connected: false,
             rest_ok: false,
@@ -468,7 +471,20 @@ impl Engine {
         // This moment is bar 0 (SPEC §3.2): waiting starts begin together with the rewind.
         let actions = self.scheduler.phase_reset_now();
         self.execute(actions);
+        self.update_beat();
         self.runtime_dirty = true;
+    }
+
+    /// Takes the beat indicator's beat from the bar phase.
+    fn update_beat(&mut self) {
+        let beat = self
+            .scheduler
+            .phase()
+            .map(|p| (p / seq_core::scheduler::TICKS_PER_BEAT % 16) as u8 + 1);
+        if beat != self.beat {
+            self.beat = beat;
+            self.runtime_dirty = true;
+        }
     }
 
     /// The bar phase is unknown again (clock (re)connected, source switched, Resolume lost): it
@@ -555,6 +571,7 @@ impl Engine {
                 self.request_upcoming_slots(at);
                 let actions = self.scheduler.on_tick();
                 self.execute(actions);
+                self.update_beat();
                 self.record_tick(at);
                 if !self.snapshots.is_empty() {
                     self.runtime_dirty = true;
@@ -572,6 +589,13 @@ impl Engine {
             }
             ClockEvent::Msg { msg, .. } => log::info!("MIDI {msg:?} (ignored by sequences)"),
             ClockEvent::Resync { at } => self.on_resync(at),
+            ClockEvent::BarPhase { ticks, synced } => {
+                self.scheduler.phase_set_next_tick(ticks);
+                if self.bar_synced != synced {
+                    self.bar_synced = synced;
+                    self.runtime_dirty = true;
+                }
+            }
             ClockEvent::Connected { port } => {
                 self.clock_connected = true;
                 self.clock_port = Some(port);
@@ -1253,6 +1277,7 @@ impl Engine {
                             "clock: following Resolume's tempo (press Resync in Resolume to line up)"
                                 .to_owned()
                         }
+                        ClockSourceKind::Decks => "clock: following the DJ decks".to_owned(),
                         ClockSourceKind::Midi => match &self.clock_port {
                             Some(p) => format!("clock: MIDI clock on \"{p}\""),
                             None => "clock: MIDI clock, no port selected".to_owned(),
@@ -1260,7 +1285,9 @@ impl Engine {
                     });
                 }
             }
-            EngineCommand::ClockPortChanged { port } if self.follows_resolume() => {
+            EngineCommand::ClockPortChanged { port }
+                if self.clock_source != ClockSourceKind::Midi =>
+            {
                 // Only remembered for switching back to MIDI.
                 self.clock_port = port;
                 self.runtime_dirty = true;
@@ -2003,6 +2030,9 @@ impl Engine {
                 (true, true, Some("Pause")) => "Resolume paused: sequences frozen",
                 (true, true, Some("Stop")) => "Resolume stopped: sequences frozen",
                 (true, false, _) => "Resolume not connected: sequences frozen",
+                _ if self.clock_source == ClockSourceKind::Decks => {
+                    "no deck plays: sequences frozen"
+                }
                 _ => "no clock: sequences frozen",
             });
         }
@@ -2295,17 +2325,20 @@ impl Engine {
                     transport: ctl.map(|t| t.play.clone()),
                     synced: self.phase_synced,
                     bar_synced: self.bar_synced,
+                    beat: self.beat.filter(|_| self.clock_running),
                 }
             } else {
                 ClockView {
                     source: self.clock_source,
                     port: self.clock_port.clone(),
-                    connected: self.clock_connected,
+                    // The deck connection is in the `decks` message.
+                    connected: self.clock_connected || self.clock_source == ClockSourceKind::Decks,
                     running: self.clock_running,
                     bpm: self.clock_running.then(|| self.tempo.bpm()).flatten(),
                     transport: None,
                     synced: false,
                     bar_synced: self.bar_synced,
+                    beat: self.beat.filter(|_| self.clock_running),
                 }
             },
             ws: self.ws_connected,

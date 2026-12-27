@@ -27,7 +27,7 @@ and that Windows' firewall lets the sequencer receive on it.
 - **Bass / Mids / Highs** hide or show a band of the waveform (Denon). **Colours** explains every colour; the second
   drop-down switches to **Club colours**, a dark set for the booth.
 - **bars ◀ ▶** moves the bar lines by one beat when the player counts the downbeat in the wrong place. The
-  sequencer remembers it per track in this browser.
+  sequencer remembers it per track. When the decks are the clock, beat 1 moves for everything that follows it.
 
 ## Looking ahead or back
 

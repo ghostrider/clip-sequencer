@@ -82,12 +82,52 @@ pub enum ClockSourceKind {
     Midi,
     /// Ticks made by the app at Resolume's tempo.
     Resolume,
+    /// The beat of what the DJ's decks play (SPEC §18).
+    Decks,
 }
 
 impl ClockSourceKind {
     fn is_midi(&self) -> bool {
         *self == Self::Midi
     }
+}
+
+/// How far the clock goes out ahead of each source, in ms (negative: after it), SPEC §18.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockShifts {
+    pub midi: i32,
+    pub resolume: i32,
+    pub decks: i32,
+}
+
+impl ClockShifts {
+    pub fn get(&self, source: ClockSourceKind) -> i32 {
+        match source {
+            ClockSourceKind::Midi => self.midi,
+            ClockSourceKind::Resolume => self.resolume,
+            ClockSourceKind::Decks => self.decks,
+        }
+    }
+    pub fn set(&mut self, source: ClockSourceKind, ms: i32) {
+        let ms = ms.clamp(-beat_clock::MAX_SHIFT_MS, beat_clock::MAX_SHIFT_MS);
+        *match source {
+            ClockSourceKind::Midi => &mut self.midi,
+            ClockSourceKind::Resolume => &mut self.resolume,
+            ClockSourceKind::Decks => &mut self.decks,
+        } = ms;
+    }
+}
+
+/// Where the clock goes besides the sequencer; all of them at once if wanted (SPEC §18).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockOutputs {
+    pub link: bool,
+    /// MIDI output ports.
+    pub midi: Vec<String>,
+    /// Press Resolume's Resync when its 16-beat count is off.
+    pub resync: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +168,17 @@ pub struct Settings {
     /// Decks tab: the DJ system to follow (default off: nothing is sent on the network).
     #[serde(default, skip_serializing_if = "is_off")]
     pub deck_source: deck_link::SourceKind,
+    /// Deck clock: the deck that leads (`None`: the dominant one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_deck: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub clock_shift_ms: ClockShifts,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub clock_out: ClockOutputs,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 fn is_off(v: &deck_link::SourceKind) -> bool {
@@ -209,6 +260,16 @@ mod tests {
             record_quantize: Some(2),
             record_latency_ms: -40,
             deck_source: deck_link::SourceKind::Tcnet,
+            clock_deck: Some(2),
+            clock_shift_ms: ClockShifts {
+                midi: 200,
+                ..ClockShifts::default()
+            },
+            clock_out: ClockOutputs {
+                link: true,
+                midi: vec!["A".into(), "B".into()],
+                resync: true,
+            },
         };
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);

@@ -58,7 +58,7 @@ data, 101 control, 128 text, 132 keyboard, 200 data, 204 data file (artwork), 25
   (layers 1, 2, 3, 4, A, B, M, C): current time ms 24+4i, total time ms 56+4i, beat marker 88+i (0 unknown,
   1..4), layer state 96+i, on air 154+i (fader 0..255). SMPTE time code per layer 104..153.
 - **Data** (200): data type 24, layer 25 (1..4 decks, 5 A, 6 B, 7 master out, 8 reserved).
-  - **Metrics** (2, 122 bytes; sent on change and on request): state 27, sync master 29, beat marker 31, track
+  - **Metrics** (2, 122 bytes; sent on change and on request): state 27, sync master 29 (≠ 0 taken as "is the master"; not checked on a Bridge), beat marker 31, track
     length ms 32, position ms 36, speed 40 (32768 = 100 %), beat number 57, BPM 112 (u32), pitch bend 116 (u16,
     32768 = 100 %), track ID 118.
   - **Metadata** (4, 548 bytes): artist 29 (256 bytes), title 285 (256), key 541 (u16), track ID 543. Text is

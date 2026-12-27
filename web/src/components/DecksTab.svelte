@@ -13,7 +13,8 @@
   import * as Own from '../lib/ownwave';
   import type { AlignView, DeckMatch, DeckSource, DeckState, LibraryEntry, SectionLabel, TrackInfo } from '../lib/types';
 
-  const SHIFT_KEY = 'seq.decks.shift';
+  /** Bar shifts an older version kept here; the app has them now. */
+  const OLD_SHIFT_KEY = 'seq.decks.shift';
   const WAVE_KEY = 'seq.decks.wave';
   const store = {
     get<T>(k: string, def: T): T {
@@ -114,8 +115,6 @@
         delete histLen[n];
         if (tagging === n) setSel(n, null);
         const key = s?.trackKey ?? null;
-        D.shift = key ? (store.get<Record<string, number>>(SHIFT_KEY, {})[key] ?? 0) : 0;
-        shifts[n] = D.shift;
         threeBands[n] = true;
         D.view = null;
         panned[n] = false;
@@ -162,16 +161,39 @@
       if (e) {
         D.annot = Tag.annotOf(e);
         annotRev++;
-        // A new entry the deck doesn't match yet keeps the bar shift it was made with.
-        if (m) D.shift = -m.beat_offset;
       } else {
         D.annot = null;
-        // No longer a library track: back to this browser's bar shift for it.
-        if (was) D.shift = D.state?.trackKey ? (store.get<Record<string, number>>(SHIFT_KEY, {})[D.state.trackKey] ?? 0) : 0;
       }
-      shifts[n] = D.shift;
       D.overImg = null;
     }
+  });
+  // Bar shifts (which beat is 1): from the app, so its clock and every UI agree.
+  $effect(() => {
+    for (const n of deckNums) {
+      const D = rt(n), s = view?.shifts?.[n] ?? 0;
+      if (D.shift !== s) D.overImg = null;
+      D.shift = s;
+      shifts[n] = s;
+    }
+  });
+  $effect(() => {
+    if (!app.connected) return;
+    const old = store.get<Record<string, number>>(OLD_SHIFT_KEY, {});
+    if (!Object.keys(old).length) return;
+    app.send({ cmd: 'import_deck_shifts', shifts: old });
+    store.set(OLD_SHIFT_KEY, {});
+  });
+
+  // ---- The app's clock from the decks (SPEC §18) ----
+  const deckClock = $derived(app.runtime?.clock.source === 'decks');
+  const clk = $derived(app.clockOut?.state ?? null);
+  const clockDeck = $derived(app.clockOut?.settings.deck ?? null);
+  const WHY = { manual: 'chosen by hand', master: 'tempo master', loudest: 'loudest', playing: 'playing' } as const;
+  const clockText = $derived.by(() => {
+    if (!deckClock || !clk) return '';
+    if (clk.next == null && clk.deck == null) return clockDeck ? `waiting for deck ${clockDeck}` : 'no deck plays';
+    if (clk.next != null && clk.next !== clk.deck) return `deck ${clk.next} from its next bar`;
+    return `deck ${clk.deck}${clk.why && clk.why !== 'manual' ? ` (${WHY[clk.why]})` : ''} · ${clk.bpm?.toFixed(1) ?? '–'} BPM`;
   });
 
   /** "Link…" popover: the deck it is open for, and its filter. */
@@ -190,7 +212,7 @@
   }
   function link(n: number, id: string) {
     app.send({ cmd: 'library_link', id, deck: n });
-    // The bar shift set in this browser becomes the entry's offset for this track.
+    // The bar shift set for this track becomes the entry's offset for it.
     const s = rt(n).shift;
     if (s) app.send({ cmd: 'library_offset', deck: n, offset: -s });
     linking = null;
@@ -452,7 +474,8 @@
   }
 
   /** Moves the bar lines by one beat. A library track: the entry's beat offset for this track (saved in the
-   *  library; sections and markers move with it). Otherwise remembered per track in this browser. */
+   *  library; sections and markers move with it). Otherwise the app remembers it per track. The clock follows on the
+   *  next bar start. */
   function shiftBars(n: number, by: number) {
     const D = rt(n), key = D.state?.trackKey, lm = matchOf(n);
     if (!key) return;
@@ -460,14 +483,7 @@
       app.send({ cmd: 'library_offset', deck: n, offset: lm.beat_offset - by });
       return;
     }
-    const m = (((D.shift + by) % 4) + 4) % 4; // four beats is no shift: keep it in −1..+2
-    D.shift = m > 2 ? m - 4 : m;
-    shifts[n] = D.shift;
-    const all = store.get<Record<string, number>>(SHIFT_KEY, {});
-    if (D.shift) all[key] = D.shift;
-    else delete all[key];
-    store.set(SHIFT_KEY, all);
-    D.overImg = null;
+    app.send({ cmd: 'deck_shift', deck: n, shift: D.shift + by });
   }
 
   function setWave(name: WaveThemeName) {
@@ -663,6 +679,23 @@
         <span class="track"><span class="knob" style:left="{mixer.crossfader * 100}%"></span></span>
       </span>
     {/if}
+    <span class="clock-bar">
+      <span class="lbl">Clock</span>
+      <select class="pill-select" aria-label="Deck for the clock" value={clockDeck ?? 0}
+        title="Which deck gives the beat. Auto: the tempo master, else the loudest deck; it changes over on a bar start."
+        onchange={(e) => app.send({ cmd: 'set_clock_deck', deck: Number((e.currentTarget as HTMLSelectElement).value) || null })}>
+        <option value={0}>Auto</option>
+        {#each deckNums as n (n)}<option value={n}>Deck {n}</option>{/each}
+      </select>
+      {#if deckClock}
+        <span class="clock-on">{clockText}</span>
+      {:else}
+        <button class="btn" disabled={view?.source === 'off'} onclick={() => app.useDeckClock(clockDeck)}
+          title="The sequencer, Link and the MIDI outputs follow the decks from now on">Use decks as clock</button>
+      {/if}
+      <button class="btn" onclick={() => { app.prefsTab = 'outputs'; app.prefsOpen = true; }}
+        title="Ableton Link, MIDI outputs, Resync for Resolume, shift">Outputs…</button>
+    </span>
     <span class="help">wheel or +/− = zoom · drag, Shift+wheel or click the overview = look around · L = back to live ·
       bar lines on every 4th beat (downbeats as the device counts them)</span>
   </div>
@@ -726,12 +759,18 @@
               <button class:off={bandsOn[n]?.[b] === false} style="--c:{mix(T, b)}" onclick={() => toggleBand(n, b)}>{name}</button>
             {/each}
           </div>
-          <div class="shift" title="Move the bar lines (which beat is 1) by one beat; remembered per track in this browser">
+          <div class="shift" title="Move the bar lines (which beat is 1) by one beat; remembered per track. The clock (Link, MIDI, Resync) follows on the next bar start.">
             <span class="lbl">bars</span>
             <button onclick={() => shiftBars(n, -1)} aria-label="Bar lines one beat earlier">◀</button>
             <b class:moved={(shifts[n] ?? 0) !== 0}>{(shifts[n] ?? 0) > 0 ? '+' : ''}{shifts[n] ?? 0}</b>
             <button onclick={() => shiftBars(n, 1)} aria-label="Bar lines one beat later">▶</button>
           </div>
+          {#if deckClock && (clk?.deck === n || (clk?.deck == null && clk?.next === n))}
+            <span class="use-clock on" title="The app's clock runs on this deck">CLOCK</span>
+          {:else}
+            <button class="mini use-clock" disabled={view?.source === 'off'} onclick={() => app.useDeckClock(n)}
+              title="The sequencer, Link and the MIDI outputs follow this deck, from its next bar start">Use as clock</button>
+          {/if}
           <div class="nums">
             <div><span>time </span><b bind:this={els[n].time}>–</b></div>
             <div><span>bar </span><b bind:this={els[n].bar}>–</b></div>
@@ -884,6 +923,11 @@
   .club .bands button { color: var(--text); }
   .bands button.off { background: transparent; color: var(--faint); border-color: var(--line-strong); text-decoration: line-through; }
   .shift { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; flex: none; }
+  .clock-bar { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+  .clock-bar .lbl { color: var(--muted); }
+  .clock-on { color: var(--accent-text); white-space: nowrap; }
+  .use-clock { flex: none; }
+  .use-clock.on { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--accent-bg); color: var(--accent-text); border: 1px solid var(--accent-line); }
   .shift button { font: inherit; font-size: 12px; padding: 1px 7px; border-radius: var(--radius-sm); cursor: pointer; background: var(--control); color: var(--text-2); border: 1px solid var(--line-strong); }
   .shift b { min-width: 22px; text-align: center; color: var(--text); font-weight: 600; }
   .shift b.moved { color: var(--fade); }

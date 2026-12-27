@@ -62,12 +62,21 @@ impl OscSender {
         Ok(addr)
     }
 
+    /// Presses and releases Resync. The address and the 1 / 0 pair are what Resolume itself sends for a press on its
+    /// OSC output (notes §17).
+    pub fn resync(&self) -> io::Result<()> {
+        self.send(RESYNC, &[1])?;
+        self.send(RESYNC, &[0])
+    }
+
     pub fn select_deck(&self, deck: usize) -> io::Result<String> {
         let addr = format!("/composition/decks/{deck}/select");
         self.send(&addr, &[1])?;
         Ok(addr)
     }
 }
+
+const RESYNC: &str = "/composition/tempocontroller/resync";
 
 pub fn connect_address(layer: usize, column: usize) -> String {
     format!("/composition/layers/{layer}/clips/{column}/connect")

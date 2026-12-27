@@ -152,6 +152,10 @@ The bottom line shows what is playing and where (`bar.beat`) and notices: a lane
 a problem with a file. Each trigger sent to Resolume and its confirmation can be logged in the Console tab
 (**Preferences → Log → Log debug messages**).
 
+The **beat indicator** counts like the one in Resolume: the ring fills with the four beats of a bar, the four marks
+next to it show which of 4 bars is playing, and the ring flashes when a new round of 16 beats begins. It is grey
+until the clock has said where bar 1 is ([Setting up the clock](clock.md)), and empty when no clock runs.
+
 On its right are the **connection chips**: **CLOCK** (MIDI clock, with BPM; **RESOLUME** when it follows
 Resolume's tempo), **REST**, **WS** and **OSC** (Resolume). Green is fine, red needs attention
 ([Troubleshooting](troubleshooting.md)). **OSC** also turns red when Resolume ignores the triggers (they are sent

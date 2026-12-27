@@ -78,6 +78,7 @@ key; the Engine Library lookup by file name then finds the overview and the grid
 | `/Engine/DeckCount` | 2 |
 | `/Mixer/CH1faderPosition`, `/CH2…`, `/CrossfaderPosition` | 0..1 |
 | `/Client/Preferences/Player` | `"1"` |
+| `/Client/DeckN/DeckIsMaster` | not seen yet; path from the `stagelinq` npm library, subscribed since 0.6.1 |
 
 Pushed on change (checked 2026-12-23 on the GO+, Rust adapter): `PlayState`, and the mixer values while a fader
 moves (many steps per second, 0..1 with two decimals or more). `CH1faderPosition` moved with the left channel
