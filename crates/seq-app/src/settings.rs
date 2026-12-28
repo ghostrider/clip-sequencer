@@ -177,6 +177,9 @@ pub struct Settings {
     /// Video Library (SPEC §19): ffmpeg set by hand (the file or its folder); `None` = found on PATH.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ffmpeg_path: Option<PathBuf>,
+    /// Video Library: screenshots per clip (1–12); `None` = 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vlib_shots: Option<u32>,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -272,6 +275,7 @@ mod tests {
                 resync: true,
             },
             ffmpeg_path: Some(PathBuf::from("C:/ffmpeg/bin")),
+            vlib_shots: Some(6),
         };
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);

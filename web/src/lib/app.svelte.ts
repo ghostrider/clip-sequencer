@@ -79,7 +79,7 @@ class AppState {
   /** Preferences dialog (clock source and MIDI input, theme). */
   prefsOpen = $state(false);
   /** Preferences tab shown when it opens (the clock chip opens the Clock tab). */
-  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'log'>('clock');
+  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'videos' | 'log'>('clock');
   /** In-app update state (SPEC §15) and whether its dialog is open. */
   update = $state<UpdateView | null>(null);
   updateOpen = $state(false);

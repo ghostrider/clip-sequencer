@@ -5,6 +5,7 @@
   import { app } from '../lib/app.svelte';
   import { DEFAULT_THEME_ID } from '../lib/themes';
   import type { ClockOutputs, ClockSource } from '../lib/types';
+  import { MAX_SHOTS, scanProgress } from '../lib/vlib';
   import ThemeSettings from './ThemeSettings.svelte';
 
   let ports = $state<string[]>([]);
@@ -73,6 +74,10 @@
     close();
   }
 
+  // Video Library (SPEC §19): applies at once, without Save.
+  let videos = $derived(app.vlib);
+  let videoProgress = $derived(scanProgress(videos?.scan));
+
   let current = $derived(app.runtime?.clock);
 
   // Clock outputs and shift (SPEC §18): apply at once, without Save.
@@ -107,6 +112,8 @@
           onclick={() => (app.prefsTab = 'updates')}>Updates</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'recording'} aria-controls="prefs-recording"
           onclick={() => (app.prefsTab = 'recording')}>Recording</button>
+        <button class="tab" role="tab" aria-selected={app.prefsTab === 'videos'} aria-controls="prefs-videos"
+          onclick={() => (app.prefsTab = 'videos')}>Video Library</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'log'} aria-controls="prefs-log"
           onclick={() => (app.prefsTab = 'log')}>Log</button>
       </div>
@@ -251,6 +258,26 @@
         <p class="meta">If your clicks land late on the grid every time, raise the latency: a click then counts that
           many milliseconds earlier (negative values: later). Clicks with the mouse in Resolume's interface are rarely
           tight; 1/8 or 1/4 helps. Both apply at once, without Save, also to a recording that runs.</p>
+      </div>
+      <div class="prefs-group" id="prefs-videos" role="tabpanel" aria-label="Video Library" hidden={app.prefsTab !== 'videos'}>
+        <label class="meta" style="display:flex;flex-direction:column;gap:4px">Preview pictures per clip
+          <select class="pill-select" style="max-width:none;align-self:flex-start" value={videos?.shots ?? 3} disabled={!videos}
+            onchange={(e) => app.send({ cmd: 'vlib_set_shots', count: Number((e.currentTarget as HTMLSelectElement).value) })}>
+            {#each { length: MAX_SHOTS } as _, i (i)}<option value={i + 1}>{i + 1}</option>{/each}
+          </select>
+        </label>
+        <p class="meta">Taken at even distances over the clip's length and shown when you move the mouse across it. A new
+          number applies at once, without Save: the pictures of all clips are made again in the background, and each clip
+          keeps its old ones until then. More pictures take longer and need more disk space.</p>
+        <div class="caps">Index</div>
+        <div><button class="btn" onclick={() => app.send({ cmd: 'vlib_reindex' })}
+          disabled={!videos?.folders.length || videos.scan.running}>Re-index all clips</button>
+          {#if videoProgress}
+            <button class="btn" onclick={() => app.send({ cmd: 'vlib_stop' })} disabled={videos?.scan.phase === 'stopping'}>Stop</button>
+          {/if}
+          <span class="meta">{videoProgress ?? (videos?.folders.length ? `${videos.clips} clips` : 'No library folders yet: add one in the Video Library tab.')}</span></div>
+        <p class="meta">Reads every clip again and makes new pictures, also for clips that failed. Tags, status, ratings and
+          notes stay. For new, changed and moved clips, <strong>Scan</strong> in the Video Library tab is enough.</p>
       </div>
       <div class="prefs-group" id="prefs-log" role="tabpanel" aria-label="Log" hidden={app.prefsTab !== 'log'}>
         <label class="radio">

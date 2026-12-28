@@ -1,13 +1,13 @@
 <script lang="ts">
   // Video Library tab (Ctrl+2, SPEC §19). Left: library folders, scan, folder tree, tags. Centre: search, filters and
-  // the clip grid (virtualised; moving across a card shows its 3 screenshots). Right: the selected clip(s): large
+  // the clip grid (virtualised; moving across a card shows its screenshots). Right: the selected clip(s): large
   // screenshots, details, tags, status, rating, notes. Cards drag into Resolume like files from Explorer (desktop app).
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import type { VlibClip } from '../lib/types';
   import {
-    LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, parseTags,
-    resLabel, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
+    LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, middleShot,
+    parseTags, resLabel, scanProgress, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
   } from '../lib/vlib';
 
   const v = $derived(app.vlib);
@@ -128,11 +128,11 @@
   });
   const pos = (i: number) => ({ x: GAP + (i % cols) * (cardW + GAP), y: GAP + Math.floor(i / cols) * (cardH + GAP) });
 
-  // Hover: which screenshot a card shows (1–3, by where the pointer is across it).
+  // Hover: which screenshot a card shows (by where the pointer is across it).
   let hover = $state<{ id: number; n: number } | null>(null);
   function scrub(e: PointerEvent, c: VlibClip) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const n = Math.min(3, Math.max(1, 1 + Math.floor((3 * (e.clientX - r.left)) / r.width)));
+    const n = Math.min(c.shots, Math.max(1, 1 + Math.floor((c.shots * (e.clientX - r.left)) / r.width)));
     if (hover?.id !== c.id || hover.n !== n) hover = { id: c.id, n };
   }
 
@@ -223,13 +223,7 @@
     app.send({ cmd: 'vlib_remove_folder', id });
     if (f.place.kind === 'folder' && f.place.root === id) f.place = { kind: 'all' };
   }
-  const progress = $derived.by(() => {
-    const s = v?.scan;
-    if (!s?.running) return null;
-    if (s.phase === 'walk') return 'Looking for clips…';
-    if (s.phase === 'stopping') return 'Stopping after the clips being worked on…';
-    return `Screenshots ${s.done} / ${s.total}`;
-  });
+  const progress = $derived(scanProgress(v?.scan));
 
   // ---- Tags ----
   let tagText = $state('');
@@ -266,11 +260,12 @@
 
   // ---- Inspector ----
   const one = $derived(selClips.length === 1 ? selClips[0] : null);
-  let shot = $state(2);
+  let shot = $state(1);
   let notes = $state('');
   let notesFor = -1;
   $effect(() => {
-    if (one && one.id !== notesFor) { notesFor = one.id; notes = one.notes ?? ''; shot = 2; }
+    if (one && one.id !== notesFor) { notesFor = one.id; notes = one.notes ?? ''; shot = middleShot(one); }
+    else if (one && shot > one.shots) shot = middleShot(one);
   });
   function saveNotes() {
     if (one && notes !== (one.notes ?? '')) app.send({ cmd: 'vlib_set', ids: [one.id], notes });
@@ -334,6 +329,8 @@
         <input placeholder="D:\Videos" bind:value={addPath} onkeydown={(e) => e.key === 'Enter' && addFolder()}
           title="Full path of a folder (paste from Explorer: Copy as path)" />
         <button class="mini" onclick={addFolder} disabled={!addPath.trim()}>Add</button>
+        {#if app.desktop}<button class="mini" onclick={() => app.send({ cmd: 'vlib_pick_folder' })}
+          title="Choose a folder and add it to the library">Browse…</button>{/if}
       </span>
     </div>
 
@@ -460,7 +457,7 @@
       <div class="sizer" style:height="{rows * (cardH + GAP) + GAP}px">
         {#each visible as { c, i } (c.id)}
           {@const p = pos(i)}
-          {@const n = hover?.id === c.id ? hover.n : 2}
+          {@const n = hover?.id === c.id ? Math.min(hover.n, c.shots) : middleShot(c)}
           <div class="card" class:sel={selected.has(c.id)} class:missing={c.missing} data-id={c.id}
             style:left="{p.x}px" style:top="{p.y}px" style:width="{cardW}px" style:height="{cardH}px"
             title={c.path} role="option" aria-selected={selected.has(c.id)} tabindex="-1"
@@ -468,7 +465,7 @@
             <div class="pic" onpointermove={(e) => scrub(e, c)} onpointerleave={() => (hover = null)} role="presentation">
               {#if c.thumbs === 1}
                 <img src={thumbUrl(c, n)} alt="" draggable="false" loading="lazy" />
-                <div class="dots">{#each [1, 2, 3] as k (k)}<i class:on={k === n}></i>{/each}</div>
+                <div class="dots">{#each { length: c.shots } as _, k (k)}<i class:on={k + 1 === n}></i>{/each}</div>
               {:else}
                 <div class="nopic" class:bad={c.thumbs === 2}>{c.thumbs === 2 ? 'failed' : 'waiting'}</div>
               {/if}
@@ -510,10 +507,10 @@
           <div class="nopic" class:bad={one.thumbs === 2}>{one.thumbs === 2 ? 'No screenshots' : 'Screenshots follow'}</div>
         {/if}
       </div>
-      {#if one.thumbs === 1}
+      {#if one.thumbs === 1 && one.shots > 1}
         <div class="shots">
-          {#each [1, 2, 3] as k (k)}
-            <button class:on={shot === k} onclick={() => (shot = k)} title="{k}/4 of the clip"><img src={thumbUrl(one, k)} alt="" draggable="false" /></button>
+          {#each Array.from({ length: one.shots }, (_, i) => i + 1) as k (k)}
+            <button class:on={shot === k} onclick={() => (shot = k)} title="{k}/{one.shots + 1} of the clip"><img src={thumbUrl(one, k)} alt="" draggable="false" /></button>
           {/each}
         </div>
       {/if}

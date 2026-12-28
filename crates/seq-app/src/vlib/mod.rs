@@ -1,5 +1,5 @@
-//! Video Library (SPEC §19, M35/M36): the user's video clips in library folders, scanned recursively, with three
-//! screenshots each (ffmpeg) and tags. Everything here runs on its own threads; nothing touches the engine.
+//! Video Library (SPEC §19, M35/M36): the user's video clips in library folders, scanned recursively, with
+//! screenshots (ffmpeg; how many: Preferences) and tags. Everything here runs on its own threads; nothing touches the engine.
 //!
 //! - [`VideoLibrary::scan`]: walks the folders, compares with the store (new, changed, moved, missing), then
 //!   probes and screenshots the clips that need it with [`WORKERS`] workers.
@@ -12,7 +12,7 @@ mod tools;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -21,7 +21,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 pub use db::ClipView;
-use db::{THUMBS_DONE, THUMBS_FAILED, THUMBS_PENDING};
+use db::{THUMBS_DONE, THUMBS_FAILED, THUMBS_PENDING, WAITING};
 pub use tools::Tools;
 
 /// Clips processed at the same time.
@@ -31,8 +31,11 @@ const NOTIFY: Duration = Duration::from_millis(400);
 /// Screenshot widths: the grid, the inspector.
 pub const THUMB_W: u32 = 480;
 pub const LARGE_W: u32 = 960;
-/// Screenshots per clip, at k/4 of its length.
-pub const SHOTS: u32 = 3;
+/// Screenshots per clip, spread evenly over its length (3: at ¼, ½ and ¾), unless set in the Preferences.
+pub const DEFAULT_SHOTS: u32 = 3;
+pub const MAX_SHOTS: u32 = 12;
+/// Frames looked at to see whether a clip really has transparent pixels.
+const ALPHA_CHECKS: u32 = 3;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct VlibView {
@@ -45,6 +48,8 @@ pub struct VlibView {
     pub missing: usize,
     pub failed: usize,
     pub pending: usize,
+    /// Screenshots per clip (Preferences); a clip has its own number until its new ones are made.
+    pub shots: u32,
     /// The store could not be opened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -96,6 +101,8 @@ pub struct VideoLibrary {
     cancel: AtomicBool,
     scan: Mutex<ScanView>,
     tools: Mutex<(Option<PathBuf>, Result<Tools, String>)>,
+    /// Screenshots per clip wanted.
+    shots: AtomicU32,
     /// One 960 px screenshot at a time.
     large: Mutex<()>,
 }
@@ -129,7 +136,12 @@ impl VideoLibrary {
                 )
             }
         };
-        let configured = crate::settings::Settings::load(data_dir).ffmpeg_path;
+        let settings = crate::settings::Settings::load(data_dir);
+        let shots = settings
+            .vlib_shots
+            .unwrap_or(DEFAULT_SHOTS)
+            .clamp(1, MAX_SHOTS);
+        let configured = settings.ffmpeg_path;
         let found = tools::find(configured.as_deref());
         let lib = Arc::new(VideoLibrary {
             data_dir: data_dir.to_owned(),
@@ -147,6 +159,7 @@ impl VideoLibrary {
                 ..Default::default()
             }),
             tools: Mutex::new((configured, found)),
+            shots: AtomicU32::new(shots),
             large: Mutex::new(()),
         });
         let weak = Arc::downgrade(&lib);
@@ -198,6 +211,7 @@ impl VideoLibrary {
     }
 
     pub fn view(&self) -> VlibView {
+        let shots = self.shots.load(Ordering::SeqCst);
         let counts = self.with_db(|c| {
             let roots = db::roots(c)?;
             let mut per_root: HashMap<i64, usize> = HashMap::new();
@@ -220,7 +234,11 @@ impl VideoLibrary {
                 count("SELECT COUNT(*) FROM clips WHERE missing = 0")?,
                 count("SELECT COUNT(*) FROM clips WHERE missing = 1")?,
                 count("SELECT COUNT(*) FROM clips WHERE missing = 0 AND thumbs = 2")?,
-                count("SELECT COUNT(*) FROM clips WHERE missing = 0 AND thumbs = 0")?,
+                c.query_row(
+                    &format!("SELECT COUNT(*) FROM clips WHERE {WAITING}"),
+                    [shots],
+                    |r| r.get::<_, i64>(0),
+                )? as usize,
             ))
         });
         let (configured, tools) = self.tools.lock().unwrap().clone();
@@ -234,6 +252,7 @@ impl VideoLibrary {
             ffmpeg,
             rev: self.rev.load(Ordering::SeqCst),
             error: self.open_error.clone(),
+            shots,
             ..Default::default()
         };
         if let Ok((roots, per_root, clips, missing, failed, pending)) = counts {
@@ -408,6 +427,65 @@ impl VideoLibrary {
         Ok(())
     }
 
+    /// Sets how many screenshots each clip gets (Preferences) and makes them. Clips keep the ones they have until
+    /// theirs are ready.
+    pub fn set_shots(self: &Arc<Self>, n: u32) -> Result<(), String> {
+        if !(1..=MAX_SHOTS).contains(&n) {
+            return Err(format!(
+                "Video Library: 1 to {MAX_SHOTS} screenshots per clip"
+            ));
+        }
+        crate::settings::Settings::update::<std::io::Error>(&self.data_dir, |s| {
+            s.vlib_shots = (n != DEFAULT_SHOTS).then_some(n);
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
+        if self.shots.swap(n, Ordering::SeqCst) != n {
+            self.bump(false);
+            self.scan();
+        }
+        Ok(())
+    }
+
+    /// Reads every clip again and makes its screenshots anew (failed ones too); tags, status, rating and notes stay.
+    /// Returns how many clips.
+    pub fn reindex(self: &Arc<Self>) -> Result<usize, String> {
+        let n = self.mark_all()?;
+        self.bump(true);
+        self.scan();
+        Ok(n)
+    }
+
+    fn mark_all(&self) -> Result<usize, String> {
+        self.with_db(|c| {
+            c.execute(
+                "UPDATE clips SET redo = 1, error = NULL,
+                 thumbs = CASE thumbs WHEN ?2 THEN ?1 ELSE thumbs END WHERE missing = 0",
+                [THUMBS_PENDING, THUMBS_FAILED],
+            )
+        })
+    }
+
+    /// The clips to work on: new ones first. Clips that already have screenshots wait while their file can't be
+    /// reached (an unplugged drive), instead of failing.
+    fn waiting(&self) -> Vec<(i64, String)> {
+        let shots = self.shots.load(Ordering::SeqCst);
+        let rows: Vec<(i64, String, i64)> = self
+            .with_db(|c| {
+                c.prepare(&format!(
+                    "SELECT id, path, thumbs FROM clips WHERE {WAITING}
+                     ORDER BY thumbs, dir COLLATE NOCASE, name COLLATE NOCASE"
+                ))?
+                .query_map([shots], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+            })
+            .unwrap_or_default();
+        rows.into_iter()
+            .filter(|(_, path, thumbs)| *thumbs != THUMBS_DONE || Path::new(path).is_file())
+            .map(|(id, path, _)| (id, path))
+            .collect()
+    }
+
     fn set_scan(&self, f: impl FnOnce(&mut ScanView)) {
         f(&mut self.scan.lock().unwrap());
     }
@@ -432,16 +510,7 @@ impl VideoLibrary {
             }
         };
         self.bump(true);
-        let pending: Vec<(i64, String)> = self
-            .with_db(|c| {
-                c.prepare(
-                    "SELECT id, path FROM clips WHERE missing = 0 AND thumbs = 0
-                     ORDER BY dir COLLATE NOCASE, name COLLATE NOCASE",
-                )?
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect()
-            })
-            .unwrap_or_default();
+        let pending = self.waiting();
         let mut summary = walk_msg;
         if !pending.is_empty() && !self.cancel.load(Ordering::SeqCst) {
             match self.refresh_tools() {
@@ -688,9 +757,11 @@ impl VideoLibrary {
 
     fn process(&self, tools: &Tools, id: i64, file: &Path) -> Result<(), String> {
         let fp = match self.with_db(|c| {
-            c.query_row("SELECT fingerprint FROM clips WHERE id = ?1", [id], |r| {
-                r.get::<_, Option<String>>(0)
-            })
+            c.query_row(
+                "SELECT CASE redo WHEN 0 THEN fingerprint END FROM clips WHERE id = ?1",
+                [id],
+                |r| r.get::<_, Option<String>>(0),
+            )
         })? {
             Some(f) => Some(f),
             None => tools::fingerprint(file).ok(),
@@ -698,8 +769,9 @@ impl VideoLibrary {
         let mut p = tools::probe(tools, file)?;
         if p.alpha {
             let mut seen = false;
-            for k in 1..=SHOTS {
-                if tools::transparent(tools, file, shot_time(p.duration, p.fps, k))? {
+            for k in 1..=ALPHA_CHECKS {
+                let at = shot_time(p.duration, p.fps, k, ALPHA_CHECKS);
+                if tools::transparent(tools, file, at)? {
                     seen = true;
                     break;
                 }
@@ -708,12 +780,12 @@ impl VideoLibrary {
         }
         let dir = self.thumbs.join(id.to_string());
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for k in 1..=SHOTS {
-            let _ = std::fs::remove_file(dir.join(format!("{k}-{LARGE_W}.jpg")));
+        let shots = self.shots.load(Ordering::SeqCst);
+        for k in 1..=shots {
             tools::screenshot(
                 tools,
                 file,
-                shot_time(p.duration, p.fps, k),
+                shot_time(p.duration, p.fps, k, shots),
                 THUMB_W,
                 p.alpha,
                 &dir.join(format!("{k}.jpg")),
@@ -722,19 +794,27 @@ impl VideoLibrary {
         self.with_db(|c| {
             c.execute(
                 "UPDATE clips SET duration = ?2, width = ?3, height = ?4, fps = ?5, codec = ?6, alpha = ?7,
-                 thumbs = ?8, thumb_v = thumb_v + 1, error = NULL, fingerprint = COALESCE(fingerprint, ?9)
+                 thumbs = ?8, thumb_v = thumb_v + 1, error = NULL, fingerprint = COALESCE(?9, fingerprint),
+                 shots = ?10, redo = 0
                  WHERE id = ?1",
-                params![id, p.duration, p.width, p.height, p.fps, p.codec, p.alpha, THUMBS_DONE, fp],
+                params![id, p.duration, p.width, p.height, p.fps, p.codec, p.alpha, THUMBS_DONE, fp, shots],
             )
         })?;
+        // The large ones are made again when asked for; the ones past a smaller number go.
+        for k in 1..=MAX_SHOTS {
+            let _ = std::fs::remove_file(dir.join(format!("{k}-{LARGE_W}.jpg")));
+            if k > shots {
+                let _ = std::fs::remove_file(dir.join(format!("{k}.jpg")));
+            }
+        }
         Ok(())
     }
 
     // ---- Screenshots, paths ----
 
-    /// The file of screenshot `n` (1–3) of clip `id`; `large`: the 960 px one, made now if needed.
+    /// The file of screenshot `n` (from 1) of clip `id`; `large`: the 960 px one, made now if needed.
     pub fn thumb(&self, id: i64, n: u32, large: bool) -> Result<PathBuf, String> {
-        if !(1..=SHOTS).contains(&n) {
+        if !(1..=MAX_SHOTS).contains(&n) {
             return Err("no such screenshot".into());
         }
         let dir = self.thumbs.join(id.to_string());
@@ -756,7 +836,7 @@ impl VideoLibrary {
         }
         let row = self.with_db(|c| {
             c.query_row(
-                "SELECT path, duration, fps, alpha, thumbs FROM clips WHERE id = ?1",
+                "SELECT path, duration, fps, alpha, thumbs, shots FROM clips WHERE id = ?1",
                 [id],
                 |r| {
                     Ok((
@@ -765,19 +845,23 @@ impl VideoLibrary {
                         r.get::<_, Option<f64>>(2)?,
                         r.get::<_, i64>(3)? != 0,
                         r.get::<_, i64>(4)?,
+                        r.get::<_, u32>(5)?,
                     ))
                 },
             )
             .optional()
         })?;
-        let Some((path, Some(duration), fps, alpha, THUMBS_DONE)) = row else {
+        let Some((path, Some(duration), fps, alpha, THUMBS_DONE, shots)) = row else {
             return Err("not screenshotted yet".into());
         };
+        if n > shots {
+            return Err("no such screenshot".into());
+        }
         let tools = self.refresh_tools()?;
         tools::screenshot(
             &tools,
             Path::new(&path),
-            shot_time(duration, fps, n),
+            shot_time(duration, fps, n, shots),
             LARGE_W,
             alpha,
             &f,
@@ -787,13 +871,14 @@ impl VideoLibrary {
 
     /// The files of these clips that are there, and the middle screenshot of the first (for a drag).
     pub fn files(&self, ids: &[i64]) -> Result<(Vec<PathBuf>, Option<PathBuf>), String> {
-        let paths: Vec<(i64, String)> = self.with_db(|c| {
-            let mut s =
-                c.prepare_cached("SELECT id, path FROM clips WHERE id = ?1 AND missing = 0")?;
+        let paths: Vec<(i64, String, u32)> = self.with_db(|c| {
+            let mut s = c.prepare_cached(
+                "SELECT id, path, shots FROM clips WHERE id = ?1 AND missing = 0",
+            )?;
             let mut out = Vec::new();
             for id in ids {
                 if let Some(r) = s
-                    .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                     .optional()?
                 {
                     out.push(r);
@@ -803,11 +888,16 @@ impl VideoLibrary {
         })?;
         let image = paths
             .first()
-            .map(|(id, _)| self.thumbs.join(id.to_string()).join("2.jpg"))
+            .map(|(id, _, shots)| {
+                let middle = shots.div_ceil(2);
+                self.thumbs
+                    .join(id.to_string())
+                    .join(format!("{middle}.jpg"))
+            })
             .filter(|p| p.is_file());
         let files = paths
             .into_iter()
-            .map(|(_, p)| PathBuf::from(p))
+            .map(|(_, p, _)| PathBuf::from(p))
             .filter(|p| p.is_file())
             .collect();
         Ok((files, image))
@@ -935,10 +1025,12 @@ fn notifier(lib: Weak<VideoLibrary>) {
     }
 }
 
-/// Time of screenshot `k` (of 3): k/4 of the length, but before the last frame.
-fn shot_time(duration: f64, fps: Option<f64>, k: u32) -> f64 {
+/// Time of screenshot `k` of `n`: k/(n+1) of the length (of 3: ¼, ½, ¾), but before the last frame.
+fn shot_time(duration: f64, fps: Option<f64>, k: u32, n: u32) -> f64 {
     let frame = 1.0 / fps.filter(|f| *f > 0.0).unwrap_or(25.0);
-    (duration * k as f64 / 4.0).min(duration - frame).max(0.0)
+    (duration * k as f64 / (n + 1) as f64)
+        .min(duration - frame)
+        .max(0.0)
 }
 
 fn skipped_name(name: &str) -> bool {
@@ -1020,12 +1112,60 @@ mod tests {
     }
 
     #[test]
-    fn screenshots_at_quarters_but_before_the_end() {
-        assert_eq!(shot_time(8.0, Some(25.0), 1), 2.0);
-        assert_eq!(shot_time(8.0, Some(25.0), 2), 4.0);
-        assert_eq!(shot_time(8.0, Some(25.0), 3), 6.0);
-        assert!((shot_time(0.1, Some(25.0), 3) - 0.06).abs() < 1e-9);
-        assert_eq!(shot_time(0.01, None, 1), 0.0);
+    fn screenshots_spread_evenly_but_before_the_end() {
+        assert_eq!(shot_time(8.0, Some(25.0), 1, 3), 2.0);
+        assert_eq!(shot_time(8.0, Some(25.0), 2, 3), 4.0);
+        assert_eq!(shot_time(8.0, Some(25.0), 3, 3), 6.0);
+        assert_eq!(shot_time(8.0, Some(25.0), 1, 1), 4.0);
+        assert_eq!(shot_time(8.0, Some(25.0), 7, 7), 7.0);
+        assert!((shot_time(0.1, Some(25.0), 3, 3) - 0.06).abs() < 1e-9);
+        assert_eq!(shot_time(0.01, None, 1, 3), 0.0);
+    }
+
+    /// Another number of screenshots and a re-index: which clips wait, and that they keep what they have.
+    #[test]
+    fn shots_and_reindex_mark_the_clips() {
+        let data = tempfile::tempdir().unwrap();
+        let videos = tempfile::tempdir().unwrap();
+        let there = videos.path().join("there.mov");
+        std::fs::write(&there, b"x").unwrap();
+        let lib = VideoLibrary::open(data.path());
+        lib.with_db(|c| {
+            for (path, thumbs, missing) in [
+                (there.to_str().unwrap(), THUMBS_DONE, 0),
+                ("Z:/unplugged.mov", THUMBS_DONE, 0),
+                ("Z:/failed.mov", THUMBS_FAILED, 0),
+                ("Z:/gone.mov", THUMBS_DONE, 1),
+            ] {
+                c.execute(
+                    "INSERT INTO clips (path, dir, name, size, mtime, added, thumbs, missing)
+                     VALUES (?1, '', ?1, 1, 1, 0, ?2, ?3)",
+                    params![path, thumbs, missing],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((lib.view().shots, lib.view().pending), (3, 0));
+        // Without a scan: only what it would work on.
+        lib.shots.store(5, Ordering::SeqCst);
+        assert_eq!(lib.view().pending, 2);
+        assert_eq!(lib.waiting().len(), 1); // the unplugged one waits for its drive
+        lib.shots.store(3, Ordering::SeqCst);
+        assert_eq!(lib.mark_all().unwrap(), 3);
+        let state = |name: &str| {
+            let all = lib.clips().unwrap();
+            all.iter().find(|c| c.path.contains(name)).unwrap().thumbs
+        };
+        assert_eq!(state("there"), THUMBS_DONE); // still shown
+        assert_eq!(state("failed"), THUMBS_PENDING);
+        assert_eq!(lib.view().pending, 3);
+        assert!(lib.set_shots(0).is_err() && lib.set_shots(MAX_SHOTS + 1).is_err());
+        lib.set_shots(6).unwrap();
+        assert_eq!(
+            crate::settings::Settings::load(data.path()).vlib_shots,
+            Some(6)
+        );
     }
 
     /// A library on a temp folder with fake clips (no ffmpeg: the walk only).
