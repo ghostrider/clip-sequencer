@@ -36,7 +36,7 @@ getting started and for building from source.*
   waveform, beat grid, playhead and on-air deck, with the track's sections from the library.
 - **Audio Library tab:** your tagged tracks: add WAV files, analyse them (beat grid, kicks, snares, structure) and fix
   sections, breaks and markers while listening.
-- **Video Library tab:** your video clips from any number of folders, with three screenshots each, tags, search
+- **Video Library tab:** your video clips from any number of folders, with screenshots of each, tags, search
   and filters; drag them onto a Resolume slot.
 - **Stems (Experimental) tab:** reserved for per-stem control signals from the DJ output; not working yet.
 - Optional FFGL source plugin "1000A Sequence" ([`ffgl/`](ffgl/README.md)) that shows the sequence timeline

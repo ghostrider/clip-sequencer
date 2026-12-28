@@ -10,8 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - **Video Library tab** (Ctrl+2): add one or more folders with your clips; every `.mov` and `.mp4` in them (and
-  their subfolders) gets three screenshots, at ¼, ½ and ¾ of its length (needs ffmpeg, `winget install
-  Gyan.FFmpeg`). Browse by folder, search the file names, filter by length, size, codec, alpha, status and rating.
+  their subfolders) gets screenshots spread over its length (needs ffmpeg, `winget install Gyan.FFmpeg`).
+  Choose a folder with **Browse…** (desktop app) or paste its path. **Preferences → Video Library** sets how many
+  preview pictures each clip gets (1 to 12, normally 3) and has **Re-index all clips**. Browse by folder, search the file names, filter by length, size, codec, alpha, status and rating.
   Tag clips, several at once, rate them and mark them done; rename, merge and delete tags. In the desktop app,
   drag clips onto a slot in Resolume to load them, like from Explorer.
 - **The DJ decks as the clock:** the sequencer follows the beat and the bars of what the DJ plays. **Use as clock**
