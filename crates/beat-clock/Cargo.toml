@@ -13,5 +13,5 @@ clock-in = { path = "../clock-in" }
 log.workspace = true
 serde = { workspace = true }
 tokio.workspace = true
-midir = "0.10"
+midir = "0.11"
 # Ableton Link in pure Rust, MIT (Ableton's own library and its bindings are GPL; this project is MIT).
