@@ -1342,15 +1342,22 @@ bar). Independent of Resolume's composition (linking tags to the sequencer's cli
 
 **Processing** (background, never on the engine's path): 3 workers at below-normal priority, child processes
 without a window. Per clip: `ffprobe` (duration, width, height, frame rate, codec name and tag, pixel format: alpha
-if it has an alpha channel), then `ffmpeg` writes 3 JPEG screenshots at ¼, ½ and ¾ of the duration, 480 px wide
-(`thumbs/<id>/1.jpg` … `3.jpg`). 960 px versions (`1-960.jpg`…) are made the first time the inspector asks.
+if it has an alpha channel), then `ffmpeg` writes n JPEG screenshots at k/(n+1) of the duration, 480 px wide
+(`thumbs/<id>/1.jpg` … `n.jpg`); n = 1–12, set in Preferences → Video Library (`vlib_shots` in the settings),
+normally 3 (¼, ½, ¾). 960 px versions (`1-960.jpg`…) are made the first time the inspector asks.
 A clip that fails keeps its error (shown, "Retry failed"). Stop ends the workers after their current clip; the next
 scan carries on. ffmpeg/ffprobe: the path in the settings (`ffmpeg_path`), else `ffmpeg.exe` on `PATH`; none: the
 tab says how to install it (`winget install Gyan.FFmpeg`), not bundled.
 
+**Another number, re-index.** A new n applies at once: every clip whose own number (`shots`) differs is processed
+again. **Re-index all clips** (Preferences) does the same for every clip that isn't missing, failed ones included
+(`redo`), also taking the fingerprint anew; tags, status, rating and notes stay. In both cases a clip keeps showing
+its old screenshots until its new ones are made, new clips go first, a stopped run carries on with the next scan, and
+clips whose file can't be reached (an unplugged drive) wait instead of failing.
+
 **Store:** `<data-dir>/video-library/library.db` (SQLite, WAL): `roots`, `clips` (path, root, folder relative to
 the root, name, size, mtime, fingerprint, probe results, screenshot state and version, error, missing, status,
-rating, notes), `tags` (clip, tag, `+1` added by hand / `−1` an automatic tag removed by hand), `auto_tags` (clip,
+rating, notes, number of screenshots, `redo`), `tags` (clip, tag, `+1` added by hand / `−1` an automatic tag removed by hand), `auto_tags` (clip,
 tag, score, source; filled by M37/M38). A clip's tags = automatic ∪ added − removed: re-running auto-tagging never
 undoes the user's work.
 
@@ -1358,11 +1365,11 @@ undoes the user's work.
 `:` (`content:eyes`, `mood:dark`). The tag manager renames (into an existing tag: merged) and deletes tags.
 Status `draft` / `done`, rating 0–5, notes.
 
-**Tab:** left: library folders (add by path, remove, scan, stop, progress, ffmpeg), the folder tree with clip
+**Tab:** left: library folders (add with Browse… or by path, remove, scan, stop, progress, ffmpeg), the folder tree with clip
 counts, the tags with counts (click: must have, Alt+click: must not have; all / any). Centre: search box (filename
 contains every word typed, case ignored, e.g. `grid`), filters (length, resolution, codec, alpha, status, untagged,
-missing), sort, the clip grid (virtualised; moving across a card shows its 3 screenshots, ¼ ½ ¾). Selection:
-click, Ctrl+click, Shift+click, Ctrl+A, a frame dragged on the empty grid. Right: inspector, for one clip the 3
+missing), sort, the clip grid (virtualised; moving across a card shows its screenshots; at rest the middle one). Selection:
+click, Ctrl+click, Shift+click, Ctrl+A, a frame dragged on the empty grid. Right: inspector, for one clip its
 screenshots at 960 px, details, tags, status, rating, notes, Show in Explorer, copy path; for several clips the
 tags they share or some have (add / remove for all), status and rating for all.
 
@@ -1370,10 +1377,14 @@ tags they share or some have (add / remove for all), status and rating for all.
 same as from Explorer: dropped on a Resolume slot, Resolume loads the file. In a browser the cards can't be dragged
 out (no file paths in a web page); there "Copy path" remains.
 
-**Protocol (§9.6):** `vlib` (folders, scan state, ffmpeg, revision); `GET /api/vlib/clips` (all clips, fetched again
-when the revision changes); `GET /vlib/thumb/{id}/{n}.jpg?size=960&v=`; commands `vlib_add_folder`,
+**Folder dialog:** Browse… asks the desktop shell for the system's folder dialog (modal to the window, one at a time);
+the chosen folder is added like a typed path. Without the shell (browser, headless) the button isn't shown.
+
+**Protocol (§9.6):** `vlib` (folders, scan state, ffmpeg, revision, `shots`); `GET /api/vlib/clips` (all clips, fetched again
+when the revision changes); `GET /vlib/thumb/{id}/{n}.jpg?size=960&v=`; commands `vlib_add_folder`, `vlib_pick_folder`,
 `vlib_remove_folder`, `vlib_scan`, `vlib_stop`, `vlib_retry_failed`, `vlib_purge_missing`, `vlib_tag`, `vlib_set`,
-`vlib_tag_rename`, `vlib_tag_delete`, `vlib_reveal`, `vlib_drag`, `vlib_set_ffmpeg`.
+`vlib_tag_rename`, `vlib_tag_delete`, `vlib_reveal`, `vlib_drag`, `vlib_set_ffmpeg`, `vlib_set_shots`,
+`vlib_reindex`.
 
 **Auto-tagging (planned):** M37 without models: from the file and the name, colours, motion, seamless loop. M38:
 faces and eyes (YuNet), content words (CLIP, an optional download the user starts), on the CPU.

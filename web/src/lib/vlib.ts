@@ -1,6 +1,6 @@
 // Video Library (SPEC §19): search, filters, folder tree and formatting for the Video Library tab. Pure.
 
-import type { VlibClip, VlibFolder } from './types';
+import type { VlibClip, VlibFolder, VlibScan } from './types';
 
 export type LengthFilter = 'any' | 'short' | 'medium' | 'long' | 'xlong';
 export type ResFilter = 'any' | '4k' | '1080' | '720' | 'small' | 'portrait';
@@ -201,7 +201,21 @@ export function resLabel(c: VlibClip): string {
   return c.width && c.height ? `${c.width}×${c.height}` : '–';
 }
 
-/** Screenshot `n` (1–3); `large`: the 960 px one. */
+/** Most screenshots per clip (`vlib::MAX_SHOTS`). */
+export const MAX_SHOTS = 12;
+
+/** The screenshot shown first: the middle one. */
+export const middleShot = (c: VlibClip) => Math.ceil(c.shots / 2);
+
+/** What a running scan is doing; `null` when none runs. */
+export function scanProgress(s: VlibScan | undefined): string | null {
+  if (!s?.running) return null;
+  if (s.phase === 'walk') return 'Looking for clips…';
+  if (s.phase === 'stopping') return 'Stopping after the clips being worked on…';
+  return `Screenshots ${s.done} / ${s.total}`;
+}
+
+/** Screenshot `n` (1 to `c.shots`); `large`: the 960 px one. */
 export function thumbUrl(c: VlibClip, n: number, large = false): string {
   return `/vlib/thumb/${c.id}/${n}.jpg?v=${c.v}${large ? '&size=960' : ''}`;
 }

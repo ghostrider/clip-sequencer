@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS clips (
     alpha INTEGER NOT NULL DEFAULT 0,
     thumbs INTEGER NOT NULL DEFAULT 0,
     thumb_v INTEGER NOT NULL DEFAULT 0,
+    shots INTEGER NOT NULL DEFAULT 3,
+    redo INTEGER NOT NULL DEFAULT 0,
     error TEXT,
     missing INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'draft',
@@ -51,8 +53,18 @@ CREATE TABLE IF NOT EXISTS auto_tags (
     source TEXT NOT NULL,
     PRIMARY KEY (clip, tag)
 ) WITHOUT ROWID;
-PRAGMA user_version = 1;
 "#;
+
+/// Version 2: how many screenshots a clip has (`shots`; every clip had 3 before), and `redo` (re-index asked for).
+const TO_V2: &str = "
+ALTER TABLE clips ADD COLUMN shots INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE clips ADD COLUMN redo INTEGER NOT NULL DEFAULT 0;
+";
+
+/// The clips to probe and screenshot (`?1` = the wanted number of screenshots): the new and changed ones, and those
+/// that keep their old screenshots until the new ones are made (another number wanted, re-index).
+pub const WAITING: &str =
+    "missing = 0 AND (thumbs = 0 OR (thumbs = 1 AND (redo = 1 OR shots <> ?1)))";
 
 /// Screenshot state of a clip (`clips.thumbs`).
 pub const THUMBS_PENDING: i64 = 0;
@@ -60,12 +72,21 @@ pub const THUMBS_DONE: i64 = 1;
 pub const THUMBS_FAILED: i64 = 2;
 
 pub fn open(file: &Path) -> rusqlite::Result<Connection> {
-    let c = Connection::open(file)?;
+    let mut c = Connection::open(file)?;
     c.pragma_update(None, "journal_mode", "WAL")?;
     c.pragma_update(None, "synchronous", "NORMAL")?;
     c.pragma_update(None, "foreign_keys", "ON")?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
-    c.execute_batch(SCHEMA)?;
+    let tx = c.transaction()?;
+    tx.execute_batch(SCHEMA)?;
+    let has_shots = tx
+        .prepare("SELECT 1 FROM pragma_table_info('clips') WHERE name = 'shots'")?
+        .exists([])?;
+    if !has_shots {
+        tx.execute_batch(TO_V2)?;
+    }
+    tx.pragma_update(None, "user_version", 2)?;
+    tx.commit()?;
     Ok(c)
 }
 
@@ -104,6 +125,8 @@ pub struct ClipView {
     pub alpha: bool,
     /// 0 waiting, 1 done, 2 failed.
     pub thumbs: i64,
+    /// Screenshots it has (once `thumbs` is 1).
+    pub shots: u32,
     /// Version of the screenshots (part of their URL).
     pub v: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -164,7 +187,7 @@ pub fn clips(c: &Connection) -> rusqlite::Result<Vec<ClipView>> {
     let maps = tag_maps(c)?;
     let mut s = c.prepare(
         "SELECT id, root, dir, name, path, size, duration, width, height, fps, codec, alpha, thumbs, thumb_v,
-                error, missing, status, rating, notes
+                error, missing, status, rating, notes, shots
          FROM clips ORDER BY dir COLLATE NOCASE, name COLLATE NOCASE",
     )?;
     let rows = s.query_map([], |r| {
@@ -188,6 +211,7 @@ pub fn clips(c: &Connection) -> rusqlite::Result<Vec<ClipView>> {
             status: r.get(16)?,
             rating: r.get(17)?,
             notes: r.get(18)?,
+            shots: r.get(19)?,
             tags: Vec::new(),
             auto: Vec::new(),
         })
@@ -255,6 +279,30 @@ mod tests {
         )
         .unwrap();
         c.last_insert_rowid()
+    }
+
+    #[test]
+    fn a_version_1_store_gets_the_new_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("t.db");
+        {
+            let c = Connection::open(&file).unwrap();
+            let v1 = SCHEMA
+                .replace("    shots INTEGER NOT NULL DEFAULT 3,\n", "")
+                .replace("    redo INTEGER NOT NULL DEFAULT 0,\n", "");
+            assert!(!v1.contains("shots") && !v1.contains("redo"));
+            c.execute_batch(&v1).unwrap();
+            clip(&c, "a.mov");
+        }
+        for _ in 0..2 {
+            let c = open(&file).unwrap();
+            let all = clips(&c).unwrap();
+            assert_eq!((all.len(), all[0].shots), (1, 3));
+            let v: i64 = c
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(v, 2);
+        }
     }
 
     #[test]

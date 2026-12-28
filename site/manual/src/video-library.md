@@ -1,18 +1,18 @@
 # The Video Library
 
-The **Video Library** tab (Ctrl+2) shows the video clips on your disks, with three screenshots each, and lets you
+The **Video Library** tab (Ctrl+2) shows the video clips on your disks, with screenshots of each, and lets you
 tag them. It works without Resolume.
 
 ## Setting it up
 
 1. Install ffmpeg once: `winget install Gyan.FFmpeg` in a terminal (or download it and set its path under
    **Change ffmpeg…** in the tab).
-2. Paste the path of a folder with clips into the box under **Library folders** (in Explorer: Shift+right-click
-   the folder → *Copy as path*) and click **Add**. Add as many folders as you like; a folder inside another one
+2. Under **Library folders**, click **Browse…** and choose a folder with clips. Or paste its path into the box (in
+   Explorer: Shift+right-click the folder → *Copy as path*) and click **Add**; in a browser this is the only way. Add as many folders as you like; a folder inside another one
    isn't needed.
 
-The app looks through the folder and all its subfolders for `.mov` and `.mp4` files and takes three screenshots of
-each, at ¼, ½ and ¾ of its length. This runs in the background at low priority, about 5 clips a second; the
+The app looks through the folder and all its subfolders for `.mov` and `.mp4` files and takes screenshots of
+each, normally three, at ¼, ½ and ¾ of its length. This runs in the background at low priority, about 5 clips a second; the
 progress is shown under **Stop**. Stop it any time: **Scan** carries on later.
 
 Each start of the app, and each **Scan**, looks for new, changed, moved and deleted clips:
@@ -23,6 +23,12 @@ Each start of the app, and each **Scan**, looks for new, changed, moved and dele
 
 A clip that ffmpeg can't read is marked **failed**; **Retry failed** tries again.
 
+**Preferences → Video Library** has two settings for this:
+- **Preview pictures per clip** (1 to 12): more pictures show more of a clip when you move the mouse across it, but
+  take longer to make and need more disk space. A new number applies at once; each clip keeps its old pictures until
+  the new ones are ready.
+- **Re-index all clips** reads every clip again and makes new pictures. Tags, status, ratings and notes stay.
+
 ## Finding clips
 
 - **Folders** on the left: a folder shows its clips and those of its subfolders.
@@ -31,7 +37,7 @@ A clip that ffmpeg can't read is marked **failed**; **Retry failed** tries again
   length or rating.
 - **Tags** on the left: click a tag to show only clips with it (several: *all of* or *any of*), Alt+click to hide
   clips with it.
-- Move the mouse across a card to see its three screenshots.
+- Move the mouse across a card to see its screenshots.
 
 ## Tagging
 

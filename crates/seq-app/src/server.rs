@@ -132,6 +132,9 @@ pub enum ShellAction {
         files: Vec<std::path::PathBuf>,
         image: Option<std::path::PathBuf>,
     },
+    /// Video Library: the system's folder dialog (sent by the app, not the UI).
+    #[serde(skip)]
+    PickFolder(PickReply),
     Quit,
     ZoomIn,
     ZoomOut,
@@ -146,6 +149,18 @@ pub enum ShellAction {
     OpenManual,
     OpenIssue,
 }
+
+/// Where the folder dialog's answer goes; dropped without one when it is cancelled.
+#[derive(Debug, Clone)]
+pub struct PickReply(pub mpsc::UnboundedSender<std::path::PathBuf>);
+
+impl PartialEq for PickReply {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same_channel(&other.0)
+    }
+}
+
+impl Eq for PickReply {}
 
 pub fn router(ctx: ServerCtx) -> Router {
     Router::new()
@@ -469,6 +484,8 @@ enum ClientMsg {
     VlibAddFolder {
         path: String,
     },
+    /// Choose a library folder in the system's folder dialog, then add it (desktop app).
+    VlibPickFolder,
     /// Remove a library folder (its clips are kept as missing).
     VlibRemoveFolder {
         id: i64,
@@ -514,6 +531,12 @@ enum ClientMsg {
     VlibSetFfmpeg {
         path: Option<String>,
     },
+    /// Preferences: screenshots per clip.
+    VlibSetShots {
+        count: u32,
+    },
+    /// Preferences: read every clip again and make its screenshots anew.
+    VlibReindex,
     /// Console tab opened: snapshot, then live records (M12 E).
     LogSubscribe,
     LogUnsubscribe,
@@ -867,9 +890,15 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::VlibTagDelete { .. }
                         | ClientMsg::VlibReveal { .. }
                         | ClientMsg::VlibDrag { .. }
-                        | ClientMsg::VlibSetFfmpeg { .. }),
+                        | ClientMsg::VlibSetFfmpeg { .. }
+                        | ClientMsg::VlibSetShots { .. }
+                        | ClientMsg::VlibReindex),
                     ) => {
                         vlib_command(&ctx, cmd);
+                        continue;
+                    }
+                    Ok(ClientMsg::VlibPickFolder) => {
+                        tokio::spawn(vlib_pick_folder(ctx.clone()));
                         continue;
                     }
                     Ok(
@@ -1234,6 +1263,10 @@ fn vlib_command(ctx: &ServerCtx, cmd: ClientMsg) {
                 ),
             },
             ClientMsg::VlibSetFfmpeg { path } => lib.set_ffmpeg(path.as_deref()).map(|_| None),
+            ClientMsg::VlibSetShots { count } => lib.set_shots(count).map(|_| None),
+            ClientMsg::VlibReindex => lib
+                .reindex()
+                .map(|n| Some(format!("Video Library: indexing {n} clips again"))),
             _ => Ok(None),
         };
         match r {
@@ -1242,6 +1275,23 @@ fn vlib_command(ctx: &ServerCtx, cmd: ClientMsg) {
             Err(e) => notice(e),
         }
     });
+}
+
+/// Asks for a library folder in the desktop app's folder dialog and adds it; nothing happens when it is cancelled.
+async fn vlib_pick_folder(ctx: ServerCtx) {
+    let Some(shell) = &ctx.shell else {
+        let _ = ctx.commands.send(EngineCommand::Notice(
+            "Video Library: the folder dialog works in the desktop app; here paste the folder's path"
+                .into(),
+        ));
+        return;
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let _ = shell.send(ShellAction::PickFolder(PickReply(tx)));
+    if let Some(dir) = rx.recv().await {
+        let path = dir.to_string_lossy().into_owned();
+        vlib_command(&ctx, ClientMsg::VlibAddFolder { path });
+    }
 }
 
 /// Explorer with `file` selected.
@@ -1619,7 +1669,10 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::VlibTagDelete { .. }
         | ClientMsg::VlibReveal { .. }
         | ClientMsg::VlibDrag { .. }
-        | ClientMsg::VlibSetFfmpeg { .. } => return,
+        | ClientMsg::VlibSetFfmpeg { .. }
+        | ClientMsg::VlibSetShots { .. }
+        | ClientMsg::VlibReindex
+        | ClientMsg::VlibPickFolder => return,
     };
     let _ = ctx.commands.send(engine_cmd);
 }

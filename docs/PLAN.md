@@ -557,6 +557,9 @@ Decks tab first.
 - [x] SQLite store `<data-dir>/video-library/library.db`, screenshots in `thumbs/`; 960 px on demand.
 - [x] Video Library tab (Ctrl+7): folder tree, clip grid (hover shows the 3 screenshots), inspector, Show in
       Explorer.
+- [x] Browse… for a library folder: the system's folder dialog, desktop app (requested by Uli 2026-12-28).
+- [x] Preferences → Video Library: preview pictures per clip (1–12), Re-index all clips (requested 2026-12-28).
+- [ ] Live, Windows: Browse… with the Windows folder dialog (tried on Linux only).
 - [ ] Drag clips from the grid into Resolume like from Explorer (desktop app, native drag; built, not yet tried with Resolume).
 - [ ] Live: a full scan of `D:\video_library\encoded_library` (3,379 clips); drop into a Resolume slot.
 

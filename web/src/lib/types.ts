@@ -431,6 +431,7 @@ export type Command =
   | { cmd: 'library_analyse'; id: Uuid; bpm?: number }
   | { cmd: 'library_add_file'; path: string; bpm?: number }
   | { cmd: 'vlib_add_folder'; path: string }
+  | { cmd: 'vlib_pick_folder' }
   | { cmd: 'vlib_remove_folder'; id: number }
   | { cmd: 'vlib_scan' }
   | { cmd: 'vlib_stop' }
@@ -442,7 +443,9 @@ export type Command =
   | { cmd: 'vlib_tag_delete'; tag: string }
   | { cmd: 'vlib_reveal'; id: number }
   | { cmd: 'vlib_drag'; ids: number[] }
-  | { cmd: 'vlib_set_ffmpeg'; path: string | null };
+  | { cmd: 'vlib_set_ffmpeg'; path: string | null }
+  | { cmd: 'vlib_set_shots'; count: number }
+  | { cmd: 'vlib_reindex' };
 
 // ---- Video Library (SPEC §19) ----
 
@@ -465,6 +468,8 @@ export interface VlibView {
   missing: number;
   failed: number;
   pending: number;
+  /** Screenshots per clip wanted (Preferences); a clip has its own `shots` until its new ones are made. */
+  shots: number;
   error?: string;
 }
 /** One clip (`GET /api/vlib/clips`). */
@@ -484,6 +489,8 @@ export interface VlibClip {
   alpha: boolean;
   /** 0 waiting, 1 done, 2 failed. */
   thumbs: 0 | 1 | 2;
+  /** Screenshots it has (once `thumbs` is 1). */
+  shots: number;
   v: number;
   error?: string;
   missing: boolean;

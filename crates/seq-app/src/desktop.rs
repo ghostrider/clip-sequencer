@@ -32,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::Config;
 use crate::engine::view::RuntimeState;
 use crate::runner::{self, StartError, StartupStep};
-use crate::server::ShellAction;
+use crate::server::{PickReply, ShellAction};
 use crate::{APP_NAME, BUILD_NUMBER, COPYRIGHT, GIT_COMMIT, LONG_VERSION, VERSION};
 
 const MAIN: &str = "main";
@@ -73,6 +73,8 @@ struct Shell {
     backend: Mutex<Option<Backend>>,
     zoom: Mutex<f64>,
     quitting: AtomicBool,
+    /// The folder dialog is open (one at a time).
+    picking: AtomicBool,
 }
 
 struct Backend {
@@ -106,6 +108,7 @@ pub fn run(config: Config) -> ExitCode {
         backend: Mutex::new(None),
         zoom: Mutex::new(1.0),
         quitting: AtomicBool::new(false),
+        picking: AtomicBool::new(false),
     };
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -188,6 +191,7 @@ async fn start(app: AppHandle, config: Config) {
                     concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new/choose"),
                 ),
                 ShellAction::DragFiles { files, image } => drag_files(&handle, files, image),
+                ShellAction::PickFolder(reply) => pick_folder(&handle, reply),
             }
         }
     });
@@ -647,6 +651,35 @@ fn drag_files(app: &AppHandle, files: Vec<std::path::PathBuf>, image: Option<std
     if let Err(e) = started {
         log::warn!("video library: drag: {e}");
     }
+}
+
+/// Video Library (SPEC §19): the system's folder dialog, modal to the main window. Cancelled, or one already open:
+/// `reply` is dropped without an answer.
+fn pick_folder(app: &AppHandle, reply: PickReply) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    if app.state::<Shell>().picking.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Add a library folder")
+        .set_parent(&window)
+        .pick_folder(move |picked| {
+            handle
+                .state::<Shell>()
+                .picking
+                .store(false, Ordering::SeqCst);
+            match picked.map(|p| p.into_path()) {
+                Some(Ok(dir)) => {
+                    let _ = reply.0.send(dir);
+                }
+                Some(Err(e)) => log::warn!("video library: folder dialog: {e}"),
+                None => {}
+            }
+        });
 }
 
 /// `<data-dir>/logs` (the daily log files) in Explorer; the data folder if there are none yet.
