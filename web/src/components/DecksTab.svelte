@@ -702,10 +702,12 @@
         <span class="clock-on">{clockText}</span>
       {:else}
         <button class="btn" disabled={view?.source === 'off'} onclick={() => app.useDeckClock(clockDeck)}
-          title="The sequencer, Link and the MIDI outputs follow the decks from now on">Use decks as clock</button>
+          title="The sequencer and the MIDI outputs follow the decks from now on">Use decks as clock</button>
       {/if}
       <button class="btn" onclick={() => { app.prefsTab = 'outputs'; app.prefsOpen = true; }}
-        title="Ableton Link, MIDI outputs, Resync for Resolume, shift">Outputs…</button>
+        title="MIDI outputs, Resync for Resolume, shift">Outputs…</button>
+      <button class="btn" disabled={!app.clockOut?.state.running} onclick={() => app.send({ cmd: 'clock_resync' })}
+        title="Presses Resync in Resolume on the next 16-beat start (Resolume on MIDI clock: Resync is off while it uses Ableton Link). Logged in the Console tab.">Resync</button>
     </span>
     <span class="help">wheel or +/− = zoom · drag, Shift+wheel or click the overview = look around · L = back to live ·
       bar lines on every 4th beat (downbeats as the device counts them)</span>
@@ -770,7 +772,7 @@
               <button class:off={bandsOn[n]?.[b] === false} style="--c:{mix(T, b)}" onclick={() => toggleBand(n, b)}>{name}</button>
             {/each}
           </div>
-          <div class="shift" title="Move the bar lines (which beat is 1) by one beat; remembered per track. The clock (Link, MIDI, Resync) follows on the next bar start.">
+          <div class="shift" title="Move the bar lines (which beat is 1) by one beat; remembered per track. The clock (MIDI, Resync) follows on the next bar start.">
             <span class="lbl">bars</span>
             <button onclick={() => shiftBars(n, -1)} aria-label="Bar lines one beat earlier">◀</button>
             <b class:moved={(shifts[n] ?? 0) !== 0}>{(shifts[n] ?? 0) > 0 ? '+' : ''}{shifts[n] ?? 0}</b>
@@ -780,7 +782,7 @@
             <span class="use-clock on" title="The app's clock runs on this deck">CLOCK</span>
           {:else}
             <button class="mini use-clock" disabled={view?.source === 'off'} onclick={() => app.useDeckClock(n)}
-              title="The sequencer, Link and the MIDI outputs follow this deck, from its next bar start">Use as clock</button>
+              title="The sequencer and the MIDI outputs follow this deck, from its next bar start">Use as clock</button>
           {/if}
           <div class="nums">
             <div><span>time </span><b bind:this={els[n].time}>–</b></div>

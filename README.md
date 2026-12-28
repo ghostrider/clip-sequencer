@@ -34,8 +34,10 @@ getting started and for building from source.*
   preview. Resolume's own LUT effect applies them, and it picks up every change while you drag.
 - **Decks tab:** follows the DJ's players live (Denon over StageLinQ, Pioneer through a PRO DJ LINK Bridge): track,
   waveform, beat grid, playhead and on-air deck, with the track's sections from the library.
-- **Library tab:** your tagged tracks: add WAV files, analyse them (beat grid, kicks, snares, structure) and fix
+- **Audio Library tab:** your tagged tracks: add WAV files, analyse them (beat grid, kicks, snares, structure) and fix
   sections, breaks and markers while listening.
+- **Video Library tab:** your video clips from any number of folders, with screenshots of each, tags, search
+  and filters; drag them onto a Resolume slot.
 - **Stems (Experimental) tab:** reserved for per-stem control signals from the DJ output; not working yet.
 - Optional FFGL source plugin "1000A Sequence" ([`ffgl/`](ffgl/README.md)) that shows the sequence timeline
   on the `§` clip in Resolume; it ships in the zip and is installed from the app (**File → Install FFGL plugin…**).
@@ -153,7 +155,7 @@ folder and logs a warning.
 
 - **Files:** daily log files in `%APPDATA%\clip-sequencer\logs\` (`seq-app-YYYY-MM-DD.log`). They
   are kept for 7 days.
-- **Console tab:** shows the log live (Ctrl+3), with level filters, pause, copy and save. In the
+- **Console tab:** shows the log live (Ctrl+7), with level filters, pause, copy and save. In the
   desktop app, it opens with View → Toggle Console.
 - **Headless:** `seq-app-cli.exe` also prints the log to the console.
 - **More detail:** set `RUST_LOG=debug` to see every OSC message with microsecond timestamps.
@@ -187,7 +189,7 @@ folder and logs a warning.
 - **Edits while running** apply at the next start ("edited · applies at next start").
 - **Push thumbnail to Resolume** sets the sequence's mosaic as its `§` clip's thumbnail.
 - **Stop all** clears every layer the sequencer owns.
-- **LUTs** (Ctrl+2): **+ New** or **Import…**, adjust; add Resolume's **LUT** effect to the composition, a layer or a
+- **LUTs** (Ctrl+3): **+ New** or **Import…**, adjust; add Resolume's **LUT** effect to the composition, a layer or a
   clip and click **Use <LUT>** next to it. LUTs are saved in `%APPDATA%clip-sequencerluts` (`.cube` + `.lut.json`).
 
 Sequences are saved automatically (about 1 s after an edit) to

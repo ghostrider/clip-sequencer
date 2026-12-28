@@ -287,6 +287,8 @@ pub struct Engine {
     clock_source: ClockSourceKind,
     /// The tick generator for the Resolume source; fed while that source is selected.
     resolume_clock: Option<ResolumeClock>,
+    /// The clock (SPEC §18): told about every Resync Resolume reports, so it can press its own again.
+    beat_clock: Option<std::sync::Arc<beat_clock::BeatClock>>,
     /// Ids and last known values of Resolume's tempo controller.
     tempo_ctl: Option<TempoController>,
     /// Resolume's LUT effects from the last composition push (SPEC §14): shown in the LUT tab.
@@ -391,6 +393,7 @@ impl Engine {
             clock_running: false,
             clock_source: ClockSourceKind::Midi,
             resolume_clock: None,
+            beat_clock: None,
             tempo_ctl: None,
             lut_effects: Vec::new(),
             fades,
@@ -422,6 +425,10 @@ impl Engine {
 
     pub fn set_clock_port(&mut self, port: Option<String>) {
         self.clock_port = port;
+    }
+
+    pub fn set_beat_clock(&mut self, clock: std::sync::Arc<beat_clock::BeatClock>) {
+        self.beat_clock = Some(clock);
     }
 
     /// The clock source at startup and the Resolume tick generator (`None` in tests that feed
@@ -990,6 +997,12 @@ impl Engine {
                 if self.follows_resolume() {
                     if let Some(clock) = &self.resolume_clock {
                         clock.resync(at);
+                    }
+                } else {
+                    // Shows whether the clock's own Resync press (OSC) reached Resolume.
+                    log::info!("Resolume: Resync pressed");
+                    if let Some(clock) = &self.beat_clock {
+                        clock.resolume_resynced(at);
                     }
                 }
             }

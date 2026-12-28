@@ -9,17 +9,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Video Library tab** (Ctrl+2): add one or more folders with your clips; every `.mov` and `.mp4` in them (and
+  their subfolders) gets screenshots spread over its length (needs ffmpeg, `winget install Gyan.FFmpeg`).
+  Choose a folder with **Browse…** (desktop app) or paste its path. **Preferences → Video Library** sets how many
+  preview pictures each clip gets (1 to 12, normally 3) and has **Re-index all clips**. Browse by folder, search the file names, filter by length, size, codec, alpha, status and rating.
+  Tag clips, several at once, rate them and mark them done; rename, merge and delete tags. In the desktop app,
+  drag clips onto a slot in Resolume to load them, like from Explorer.
 - **The DJ decks as the clock:** the sequencer follows the beat and the bars of what the DJ plays. **Use as clock**
   on a deck, or automatically the tempo master, else the loudest deck. It changes over on the first beat of a bar.
-- **Clock outputs**, several at the same time (Preferences → Clock outputs): **Ableton Link** (tempo and the place in
-  16 beats), **MIDI clock** to any MIDI ports (with the song position), and **Resync** in Resolume on beat 1 of 16
-  when its count is off.
+- **Clock outputs**, several at the same time (Preferences → Clock outputs): **MIDI clock** to any MIDI ports (with
+  the song position), and **Resync** in Resolume on beat 1 of 16 when its count is off. For Resolume use the MIDI
+  clock (Link off in Resolume): it ignores Resync while on Ableton Link, and Link doesn't carry its 4 bars. A
+  **Resync** button in the Decks tab presses it on the next beat 1 of 16.
 - **Shift per clock source** (−4 to +4 s): sends the clock ahead to make up for a late projector, without a
   separate clock shifter.
 - **Beat indicator** in the status bar, like Resolume's: the beat in the bar, the bar within 4 bars, and a flash
   every 16 beats. It follows the sequencer's own bar count.
+- **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
+  the end of the lane (one undo step). Del removes the selected steps.
+- **Move lanes by dragging** their head up or down.
 
 ### Changed
+
+- The **Library** tab is now called **Audio Library**.
+- **Tab order and shortcuts:** Sequencer (Ctrl+1), Video Library (Ctrl+2), LUTs (Ctrl+3), Decks (Ctrl+4), Audio
+  Library (Ctrl+5), Stems (Ctrl+6), Console (Ctrl+7). The shortcuts now follow the tabs from left to right.
+- **Resync in Resolume** puts Resolume's 4 bars right again by itself: after a Resync pressed in Resolume (by hand or
+  a mapping) and after a press of the app's that Resolume did not report, it presses again on the next beat 1 of 16.
 
 - **Pioneer (TCNet) with two decks:** they are shown one above the other over the full width; decks 3 and 4 appear
   once they have a track.

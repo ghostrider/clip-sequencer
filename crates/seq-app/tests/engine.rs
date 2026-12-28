@@ -2356,7 +2356,7 @@ async fn the_decks_drive_the_sequencer_and_resync_resolume() {
         .unwrap();
     for m in [
         json!({"cmd": "set_clock_shift", "source": "decks", "ms": 120}),
-        json!({"cmd": "set_clock_outputs", "outputs": {"link": false, "midi": [], "resync": true}}),
+        json!({"cmd": "set_clock_outputs", "outputs": {"midi": [], "resync": true}}),
         json!({"cmd": "set_clock_deck", "deck": 2}),
         json!({"cmd": "set_clock_source", "source": "decks"}),
     ] {

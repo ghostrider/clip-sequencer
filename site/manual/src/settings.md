@@ -72,6 +72,11 @@ play. It sends nothing to the internet. [Following the DJ decks](dj-decks.md).
 (ms; a click counts that much earlier, negative values later). Both apply at once, also to a recording that runs.
 [Recording from Resolume](recording.md).
 
+## Video Library
+
+**Preferences → Video Library**: **Preview pictures per clip** (1 to 12) and **Re-index all clips**. Both apply at once.
+[The Video Library](video-library.md).
+
 ## Logging
 
 Logs go to the Console tab and to daily files in `logs\` in the data folder (kept for 7 days). For more detail,

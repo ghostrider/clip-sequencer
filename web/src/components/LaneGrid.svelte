@@ -13,7 +13,7 @@
   // `side`: the right edge changes the step's length; the left edge moves its start (`by`), taking the
   // difference from the step before.
   let resize = $state<{ lane: number; index: number; side: 'end' | 'start'; startX: number; startLen: number; len: number; prevLen: number; by: number } | null>(null);
-  let drag = $state<{ lane: number; from: number; to: number; startX: number; active: boolean; alt: boolean } | null>(null);
+  let drag = $state<{ lane: number; from: number; to: number; startX: number; active: boolean; alt: boolean; shift: boolean } | null>(null);
   let dropAt = $state<{ lane: number; index: number } | null>(null);
 
   function len(lane: number, index: number, step: Step) {
@@ -179,7 +179,7 @@
   function stepDown(e: PointerEvent, lane: number, index: number) {
     if (e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drag = { lane, from: index, to: index, startX: e.clientX, active: false, alt: e.altKey };
+    drag = { lane, from: index, to: index, startX: e.clientX, active: false, alt: e.altKey, shift: e.shiftKey };
   }
   function stepMove(e: PointerEvent) {
     if (!drag) return;
@@ -199,7 +199,14 @@
     app.selectedSection = null;
     app.selectedLane = null;
     if (!d || !d.active) {
+      const anchor = app.selectedStep;
+      if (d?.shift && anchor && anchor.lane === lane) {
+        // Shift+click: the run of adjacent steps from the selected step to this one (SPEC §9.3).
+        app.selectedRange = { lane, anchor: anchor.index, to: index };
+        return;
+      }
       app.selectedStep = { lane, index };
+      app.selectedRange = null;
       return;
     }
     const steps = seq.lanes[d.lane].steps;
@@ -210,6 +217,44 @@
       app.edit({ op: 'move_step', seq: seq.id, lane: d.lane, from: d.from, to: d.to });
       app.selectedStep = { lane: d.lane, index: d.to };
     }
+  }
+
+  // ---- reorder lanes: drag a lane head up or down (SPEC §9.3) ----
+  let laneDrag = $state<{ from: number; to: number; startY: number; active: boolean } | null>(null);
+  /** The click after a lane drag doesn't select the lane. */
+  let laneDragged = false;
+  function laneDown(e: PointerEvent, li: number) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('select, button, input')) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    laneDrag = { from: li, to: li, startY: e.clientY, active: false };
+  }
+  function laneMove(e: PointerEvent) {
+    if (!laneDrag) return;
+    if (!laneDrag.active && Math.abs(e.clientY - laneDrag.startY) < 4) return;
+    laneDrag.active = true;
+    const heads = [...((e.currentTarget as HTMLElement).parentElement?.querySelectorAll('.lanehead') ?? [])];
+    // The lane under the pointer is where the dragged one goes (above the first: 0, below the last: the end).
+    let to = heads.length - 1;
+    for (let i = 0; i < heads.length; i++) {
+      if (e.clientY < heads[i].getBoundingClientRect().bottom) {
+        to = i;
+        break;
+      }
+    }
+    laneDrag.to = to;
+  }
+  function laneUp() {
+    const d = laneDrag;
+    laneDrag = null;
+    if (!d?.active) return;
+    laneDragged = true;
+    app.moveLane(seq.id, d.from, d.to);
+  }
+  /** Drop line above or below lane `li` while a lane is dragged onto it. */
+  function laneDrop(li: number): 'above' | 'below' | null {
+    const d = laneDrag;
+    if (!d?.active || d.to !== li || d.to === d.from) return null;
+    return d.to < d.from ? 'above' : 'below';
   }
 
   function onWheel(e: WheelEvent) {
@@ -299,8 +344,17 @@
         <!-- The lane head (SPEC §9.3): layer, state, M/S while running and a summary; the rest is in the
              lane inspector (click the head). -->
         <div class="lanehead" class:bad={res && res.layer !== 'ok'} class:selected={app.selectedLane === li && !app.selectedStep}
-          role="button" tabindex="-1" title="Click: lane settings in the inspector"
-          onclick={() => { app.selectedLane = li; app.selectedStep = null; app.selectedSection = null; }}
+          class:lane-dragged={laneDrag?.active && laneDrag.from === li}
+          class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
+          role="button" tabindex="-1" title="Click: lane settings in the inspector · drag up or down: move the lane"
+          onpointerdown={(e) => laneDown(e, li)} onpointermove={laneMove} onpointerup={laneUp} onpointercancel={() => (laneDrag = null)}
+          onclick={() => {
+            if (laneDragged) {
+              laneDragged = false;
+              return;
+            }
+            app.selectedLane = li; app.selectedStep = null; app.selectedSection = null;
+          }}
           onkeydown={(e) => e.key === 'Enter' && (app.selectedLane = li)}>
           <div class="row-between">
             <select class="layer-select mono" value={lane.layer} title={res?.layer === 'ok' ? 'layer' : `layer ${res?.layer}`}
@@ -366,7 +420,8 @@
       {#each seq.lanes as lane, li (li)}
         {@const res = view.resolution?.lanes[li]}
         {@const rl = run?.lanes[li]}
-        <div class="lane" role="list" ondragover={(e) => onDragOver(e, li)} ondragleave={() => (dropAt = null)} ondrop={(e) => onDrop(e, li)}>
+        <div class="lane" role="list" class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
+          class:lane-dragged={laneDrag?.active && laneDrag.from === li} ondragover={(e) => onDragOver(e, li)} ondragleave={() => (dropAt = null)} ondrop={(e) => onDrop(e, li)}>
           {#each lane.steps as step, si (si)}
             {@const r = res?.steps[si]}
             {@const clip = app.clip(r?.clip_id)}
@@ -375,7 +430,8 @@
             {@const unresolved = r?.state === 'unresolved'}
             {@const playing = rl?.state === 'playing' && rl.step === si}
             {@const notConfirmed = rl?.not_confirmed.includes(si)}
-            {@const selected = app.selectedStep?.lane === li && app.selectedStep?.index === si}
+            {@const sel = app.stepSelection}
+            {@const selected = sel != null && sel.lane === li && si >= sel.from && si <= sel.to}
             {@const dragged = drag?.active && drag.lane === li && drag.from === si}
             {@const start = stepStarts(lane)[si]}
             {@const mark = takeMark(lane.layer, start)}

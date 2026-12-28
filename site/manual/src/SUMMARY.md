@@ -23,6 +23,7 @@
 - [Colour LUTs](luts.md)
 - [Themes](themes.md)
 - [Following the DJ decks](dj-decks.md)
+- [The Video Library](video-library.md)
 
 # Reference
 

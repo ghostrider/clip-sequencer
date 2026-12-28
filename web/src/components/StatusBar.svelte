@@ -68,9 +68,6 @@
   <span class="status-spacer"></span>
   <BeatIndicator beat={rt?.clock.beat ?? null} synced={rt?.clock.bar_synced ?? false} />
   <div class="chips sm">
-    {#if app.clockOut?.state.link_peers != null}
-      <span class="chip" title="Ableton Link: other programs in the session">LINK {app.clockOut.state.link_peers}</span>
-    {/if}
     {#each app.clockOut?.state.outputs ?? [] as o (o.port)}
       <span class="chip" class:bad={!o.open} title={o.is_input ? `${o.port}: the clock comes in here, not used as an output` : `MIDI clock to ${o.port}${o.open ? '' : ': port not found'}`}>MIDI OUT</span>
     {/each}

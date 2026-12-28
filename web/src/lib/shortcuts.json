@@ -16,7 +16,7 @@
       },
       {
         "keys": "Del",
-        "what": "Remove the selected step"
+        "what": "Remove the selected step (or steps)"
       },
       {
         "keys": "R",
@@ -25,6 +25,18 @@
       {
         "keys": "T",
         "what": "Tie the selected step to the step before (or untie it)"
+      },
+      {
+        "keys": "Shift+click",
+        "what": "Select the adjacent steps from the selected step to this one (same lane)"
+      },
+      {
+        "keys": "Ctrl+C",
+        "what": "Copy the selected steps"
+      },
+      {
+        "keys": "Ctrl+V",
+        "what": "Paste the copied steps at the end of the selected step's lane"
       },
       {
         "keys": "Esc",
@@ -49,6 +61,10 @@
       {
         "keys": "Alt+drag",
         "what": "Duplicate a step"
+      },
+      {
+        "keys": "Drag lane head",
+        "what": "Move the lane up or down"
       },
       {
         "keys": "Ctrl+wheel",
@@ -142,8 +158,8 @@
     "title": "App",
     "items": [
       {
-        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5 / Ctrl+6",
-        "what": "Sequencer / LUTs / Console / Stems (Experimental) / Decks / Library tab"
+        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5 / Ctrl+6 / Ctrl+7",
+        "what": "Sequencer / Video Library / LUTs / Decks / Audio Library / Stems (Experimental) / Console tab"
       },
       {
         "keys": "Ctrl+,",

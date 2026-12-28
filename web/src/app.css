@@ -246,9 +246,13 @@ button.pill { cursor: pointer; font: inherit; }
 .slot .tie-arc.idle { color: var(--faint); opacity: .7; }
 .tie-toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 /* Lane head (SPEC §9.3): layer, state and a summary; click for the lane inspector. */
-.lanehead { cursor: pointer; border-left: 2px solid transparent; }
+.lanehead { cursor: pointer; border-left: 2px solid transparent; user-select: none; }
 .lanehead:hover { background: color-mix(in srgb, var(--control) 40%, transparent); }
 .lanehead.selected { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent-bg) 60%, transparent); }
+/* Moving a lane by dragging its head (SPEC §9.3): the line shows where it lands. */
+.lanehead.lane-dragged, .lane.lane-dragged { opacity: 0.5; }
+.lanehead.drop-above, .lane.drop-above { box-shadow: inset 0 3px 0 var(--accent); }
+.lanehead.drop-below, .lane.drop-below { box-shadow: inset 0 -3px 0 var(--accent); }
 .lane-sum { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .lane-info { font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tag.ok { color: var(--ok-text); border: 1px solid var(--ok-line); background: var(--ok-bg); }

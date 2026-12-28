@@ -32,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::Config;
 use crate::engine::view::RuntimeState;
 use crate::runner::{self, StartError, StartupStep};
-use crate::server::ShellAction;
+use crate::server::{PickReply, ShellAction};
 use crate::{APP_NAME, BUILD_NUMBER, COPYRIGHT, GIT_COMMIT, LONG_VERSION, VERSION};
 
 const MAIN: &str = "main";
@@ -73,6 +73,8 @@ struct Shell {
     backend: Mutex<Option<Backend>>,
     zoom: Mutex<f64>,
     quitting: AtomicBool,
+    /// The folder dialog is open (one at a time).
+    picking: AtomicBool,
 }
 
 struct Backend {
@@ -106,6 +108,7 @@ pub fn run(config: Config) -> ExitCode {
         backend: Mutex::new(None),
         zoom: Mutex::new(1.0),
         quitting: AtomicBool::new(false),
+        picking: AtomicBool::new(false),
     };
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -187,6 +190,8 @@ async fn start(app: AppHandle, config: Config) {
                     &handle,
                     concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new/choose"),
                 ),
+                ShellAction::DragFiles { files, image } => drag_files(&handle, files, image),
+                ShellAction::PickFolder(reply) => pick_folder(&handle, reply),
             }
         }
     });
@@ -618,6 +623,63 @@ fn open_data_dir(app: &AppHandle) {
     {
         log::warn!("could not open {}: {e}", shell.data_dir.display());
     }
+}
+
+/// Video Library (SPEC §19): a native file drag of `files`, the same as from Explorer, so Resolume loads them when
+/// they are dropped on a slot. The page asks while the mouse button is still down; OLE wants the main thread.
+fn drag_files(app: &AppHandle, files: Vec<std::path::PathBuf>, image: Option<std::path::PathBuf>) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    let w = window.clone();
+    let n = files.len();
+    let started = window.run_on_main_thread(move || {
+        let image = image.map_or(drag::Image::Raw(Vec::new()), drag::Image::File);
+        let done = move |result: drag::DragResult, _: drag::CursorPosition| {
+            log::debug!("video library: drag of {n} clips: {result:?}");
+        };
+        if let Err(e) = drag::start_drag(
+            &w,
+            drag::DragItem::Files(files),
+            image,
+            done,
+            drag::Options::default(),
+        ) {
+            log::warn!("video library: drag: {e}");
+        }
+    });
+    if let Err(e) = started {
+        log::warn!("video library: drag: {e}");
+    }
+}
+
+/// Video Library (SPEC §19): the system's folder dialog, modal to the main window. Cancelled, or one already open:
+/// `reply` is dropped without an answer.
+fn pick_folder(app: &AppHandle, reply: PickReply) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    if app.state::<Shell>().picking.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Add a library folder")
+        .set_parent(&window)
+        .pick_folder(move |picked| {
+            handle
+                .state::<Shell>()
+                .picking
+                .store(false, Ordering::SeqCst);
+            match picked.map(|p| p.into_path()) {
+                Some(Ok(dir)) => {
+                    let _ = reply.0.send(dir);
+                }
+                Some(Err(e)) => log::warn!("video library: folder dialog: {e}"),
+                None => {}
+            }
+        });
 }
 
 /// `<data-dir>/logs` (the daily log files) in Explorer; the data folder if there are none yet.

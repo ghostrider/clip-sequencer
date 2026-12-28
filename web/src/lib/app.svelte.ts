@@ -4,11 +4,12 @@
 import { applyTheme, resolveTheme } from './themes';
 import type {
   Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
-  Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, When,
+  Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, VlibView, When,
 } from './types';
 
-/** Top-level tabs: Ctrl+1 Sequencer, Ctrl+2 LUTs, Ctrl+3 Console, Ctrl+4 Stems, Ctrl+5 Decks, Ctrl+6 Library. */
-export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library';
+/** Top-level tabs, in the bar's order: Ctrl+1 Sequencer, Ctrl+2 Video Library, Ctrl+3 LUTs, Ctrl+4 Decks,
+ * Ctrl+5 Audio Library, Ctrl+6 Stems, Ctrl+7 Console. */
+export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library' | 'video';
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
@@ -65,6 +66,8 @@ class AppState {
   deckMixer = $state<DeckMixer | null>(null);
   /** The track library (SPEC §17), from the `library` message. */
   library = $state<LibraryView | null>(null);
+  /** Video Library (SPEC §19): folders, scan, ffmpeg; the clips themselves are fetched by the tab. */
+  vlib = $state<VlibView | null>(null);
   /** The LUT library (SPEC §14), from the `luts` message. */
   luts = $state<LutsView | null>(null);
   /** LUT selected in the LUT tab. */
@@ -76,7 +79,7 @@ class AppState {
   /** Preferences dialog (clock source and MIDI input, theme). */
   prefsOpen = $state(false);
   /** Preferences tab shown when it opens (the clock chip opens the Clock tab). */
-  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'log'>('clock');
+  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'videos' | 'log'>('clock');
   /** In-app update state (SPEC §15) and whether its dialog is open. */
   update = $state<UpdateView | null>(null);
   updateOpen = $state(false);
@@ -102,6 +105,13 @@ class AppState {
   viewDeckKey = $state<string | null>(null);
   selectedSeq = $state<Uuid | null>(null);
   selectedStep = $state<{ lane: number; index: number } | null>(null);
+  /**
+   * Shift+click (SPEC §9.3): the other end (`to`) of a run of adjacent steps in the selected step's lane. It counts
+   * only while the selected step is still `anchor` in `lane`, so selecting another step ends the run.
+   */
+  selectedRange = $state<{ lane: number; anchor: number; to: number } | null>(null);
+  /** Steps copied with Ctrl+C; Ctrl+V adds them at the end of a lane (any sequence). */
+  stepClipboard = $state.raw<Step[] | null>(null);
   /** Selected lane of the selected sequence (lane inspector, SPEC §9.4); a selected step wins. */
   selectedLane = $state<number | null>(null);
   /** Pixels per sixteenth in the lane grid. */
@@ -156,6 +166,7 @@ class AppState {
       else if (msg.type === 'deck_positions') this.onDeckPositions?.(msg.data);
       else if (msg.type === 'deck_mixer') this.deckMixer = msg.data;
       else if (msg.type === 'library') this.library = msg.data;
+      else if (msg.type === 'vlib') this.vlib = msg.data;
       else if (msg.type === 'update') {
         this.update = msg.data;
         // The start-up check found something to offer, or an install runs: show the dialog.
@@ -273,6 +284,40 @@ class AppState {
       this.decks[0] ??
       null
     );
+  }
+
+  /** The selected steps: the Shift+click run, else the selected step alone (`from` ≤ `to`). */
+  get stepSelection(): { lane: number; from: number; to: number } | null {
+    const s = this.selectedStep;
+    if (!s) return null;
+    const r = this.selectedRange;
+    if (r && r.lane === s.lane && r.anchor === s.index) {
+      return { lane: s.lane, from: Math.min(r.anchor, r.to), to: Math.max(r.anchor, r.to) };
+    }
+    return { lane: s.lane, from: s.index, to: s.index };
+  }
+
+  /** Ctrl+C: copies the selected steps. */
+  copySteps(view: SequenceView): boolean {
+    const sel = this.stepSelection;
+    const steps = sel && view.sequence.lanes[sel.lane]?.steps.slice(sel.from, sel.to + 1);
+    if (!steps?.length) return false;
+    this.stepClipboard = structuredClone($state.snapshot(steps)) as Step[];
+    return true;
+  }
+
+  /** Ctrl+V: adds the copied steps at the end of the selected step's lane (or the selected lane) and selects them. */
+  pasteSteps(view: SequenceView): boolean {
+    const lane = this.selectedStep?.lane ?? this.selectedLane;
+    const steps = this.stepClipboard;
+    const target = lane == null ? undefined : view.sequence.lanes[lane];
+    if (lane == null || !target || !steps?.length) return false;
+    const index = target.steps.length;
+    this.edit({ op: 'insert_steps', seq: view.sequence.id, lane, index, steps });
+    this.selectedStep = { lane, index };
+    this.selectedRange = { lane, anchor: index, to: index + steps.length - 1 };
+    this.selectedSection = null;
+    return true;
   }
 
   get selected(): SequenceView | null {
@@ -393,10 +438,15 @@ class AppState {
     this.selectedStep = null;
   }
 
-  /** Moves a lane; the selected step and lane stay with their lane. */
+  /** Moves a lane to position `to`; the selected step and lane stay with their lane. */
   moveLane(seq: Uuid, from: number, to: number) {
+    if (from === to) return;
     this.edit({ op: 'move_lane', seq, from, to });
-    const swap = (i: number) => (i === from ? to : i === to ? from : i);
+    // Where lane `i` ends up: the moved one at `to`, the ones between shift by one.
+    const swap = (i: number) =>
+      i === from ? to : from < to && i > from && i <= to ? i - 1 : to < from && i >= to && i < from ? i + 1 : i;
+    const r = this.selectedRange;
+    if (r) this.selectedRange = { ...r, lane: swap(r.lane) };
     const sel = this.selectedStep;
     if (sel) this.selectedStep = { lane: swap(sel.lane), index: sel.index };
     if (this.selectedLane != null) this.selectedLane = swap(this.selectedLane);

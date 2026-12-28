@@ -8,15 +8,17 @@
   <div class="tabs view-tabs" role="tablist" aria-label="View">
     <button class="tab" role="tab" aria-selected={app.tab === 'sequencer'} title="Ctrl+1"
       onclick={() => app.setTab('sequencer')}>Sequencer</button>
-    <button class="tab" role="tab" aria-selected={app.tab === 'luts'} title="Colour LUTs for Resolume's LUT effect · Ctrl+2"
+    <button class="tab" role="tab" aria-selected={app.tab === 'video'} title="Video clips in your library folders: screenshots, tags, search, drag into Resolume · Ctrl+2"
+      onclick={() => app.setTab('video')}>Video Library</button>
+    <button class="tab" role="tab" aria-selected={app.tab === 'luts'} title="Colour LUTs for Resolume's LUT effect · Ctrl+3"
       onclick={() => app.setTab('luts')}>LUTs</button>
-    <button class="tab" role="tab" aria-selected={app.tab === 'decks'} title="What the DJ decks play: waveform, playhead, beat grid · Ctrl+5"
+    <button class="tab" role="tab" aria-selected={app.tab === 'decks'} title="What the DJ decks play: waveform, playhead, beat grid · Ctrl+4"
       onclick={() => app.setTab('decks')}>Decks</button>
-    <button class="tab" role="tab" aria-selected={app.tab === 'library'} title="Track library: sections, markers, kicks and snares per track · Ctrl+6"
-      onclick={() => app.setTab('library')}>Library</button>
-    <button class="tab" role="tab" aria-selected={app.tab === 'stems'} title="Per-stem control signals from the DJ output (experimental, work in progress) · Ctrl+4"
+    <button class="tab" role="tab" aria-selected={app.tab === 'library'} title="Track library: sections, markers, kicks and snares per track · Ctrl+5"
+      onclick={() => app.setTab('library')}>Audio Library</button>
+    <button class="tab" role="tab" aria-selected={app.tab === 'stems'} title="Per-stem control signals from the DJ output (experimental, work in progress) · Ctrl+6"
       onclick={() => app.setTab('stems')}>Stems (Experimental)</button>
-    <button class="tab" role="tab" aria-selected={app.tab === 'console'} title="Ctrl+3"
+    <button class="tab" role="tab" aria-selected={app.tab === 'console'} title="Ctrl+7"
       onclick={() => app.setTab('console')}>
       Console{#if app.newErrors > 0}<span class="error-badge" aria-label="{app.newErrors} new errors">{app.newErrors}</span>{/if}
     </button>

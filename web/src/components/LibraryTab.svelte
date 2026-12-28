@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Library tab (Ctrl+6, SPEC §17): the track library. Left: entries (search, filter, import, add a WAV, delete).
+  // Audio Library tab (Ctrl+5, SPEC §17): the track library. Left: entries (search, filter, import, add a WAV, delete).
   // Right: the selected entry in the stem tagger's editor (lib/tagger.ts): waveform, kick/snare lanes, structure,
   // markers, kick patterns, playback with clicks; names, status, grid, analysis, sources, notes.
   import { onDestroy } from 'svelte';
@@ -245,7 +245,7 @@
 <div class="library-tab">
   <aside class="list">
     <div class="list-head">
-      <h2>Library</h2>
+      <h2>Audio Library</h2>
       <span class="count">{shown.length}{shown.length !== all.length ? ` of ${all.length}` : ''}</span>
     </div>
     <input type="search" placeholder="Search title or artist" bind:value={search} aria-label="Search the library" />

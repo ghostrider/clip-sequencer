@@ -352,7 +352,9 @@ export type EditOp =
   | { op: 'set_lane_end'; seq: Uuid; lane: number; end: LaneEnd }
   | { op: 'set_lane_mode'; seq: Uuid; lane: number; mode: LaneMode }
   | { op: 'insert_step'; seq: Uuid; lane: number; index: number; step: Step }
+  | { op: 'insert_steps'; seq: Uuid; lane: number; index: number; steps: Step[] }
   | { op: 'remove_step'; seq: Uuid; lane: number; index: number }
+  | { op: 'remove_steps'; seq: Uuid; lane: number; index: number; count: number }
   | { op: 'set_step_length'; seq: Uuid; lane: number; index: number; length: number }
   | { op: 'move_step'; seq: Uuid; lane: number; from: number; to: number }
   | { op: 'set_step_clip'; seq: Uuid; lane: number; index: number; clip: ClipRef | null }
@@ -419,6 +421,7 @@ export type Command =
   | { cmd: 'set_clock_deck'; deck: number | null }
   | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
   | { cmd: 'set_clock_outputs'; outputs: ClockOutputs }
+  | { cmd: 'clock_resync' }
   | { cmd: 'deck_shift'; deck: number; shift: number }
   | { cmd: 'import_deck_shifts'; shifts: Record<string, number> }
   | { cmd: 'library_import'; folder: string }
@@ -428,7 +431,78 @@ export type Command =
   | { cmd: 'library_unlink'; id: Uuid; deck: number }
   | { cmd: 'library_offset'; deck: number; offset: number }
   | { cmd: 'library_analyse'; id: Uuid; bpm?: number }
-  | { cmd: 'library_add_file'; path: string; bpm?: number };
+  | { cmd: 'library_add_file'; path: string; bpm?: number }
+  | { cmd: 'vlib_add_folder'; path: string }
+  | { cmd: 'vlib_pick_folder' }
+  | { cmd: 'vlib_remove_folder'; id: number }
+  | { cmd: 'vlib_scan' }
+  | { cmd: 'vlib_stop' }
+  | { cmd: 'vlib_retry_failed' }
+  | { cmd: 'vlib_purge_missing' }
+  | { cmd: 'vlib_tag'; ids: number[]; add?: string[]; remove?: string[] }
+  | { cmd: 'vlib_set'; ids: number[]; status?: 'draft' | 'done'; rating?: number; notes?: string }
+  | { cmd: 'vlib_tag_rename'; from: string; to: string }
+  | { cmd: 'vlib_tag_delete'; tag: string }
+  | { cmd: 'vlib_reveal'; id: number }
+  | { cmd: 'vlib_drag'; ids: number[] }
+  | { cmd: 'vlib_set_ffmpeg'; path: string | null }
+  | { cmd: 'vlib_set_shots'; count: number }
+  | { cmd: 'vlib_reindex' };
+
+// ---- Video Library (SPEC §19) ----
+
+export interface VlibFolder { id: number; path: string; clips: number; found: boolean }
+export interface VlibScan {
+  running: boolean;
+  phase: 'idle' | 'walk' | 'thumbs' | 'stopping';
+  done: number;
+  total: number;
+  current?: string;
+  last?: string;
+}
+/** The `vlib` message: folders, scan, ffmpeg; `rev` changes when the clip list does. */
+export interface VlibView {
+  folders: VlibFolder[];
+  scan: VlibScan;
+  ffmpeg: { path: string | null; configured: string | null; error: string | null };
+  rev: number;
+  clips: number;
+  missing: number;
+  failed: number;
+  pending: number;
+  /** Screenshots per clip wanted (Preferences); a clip has its own `shots` until its new ones are made. */
+  shots: number;
+  error?: string;
+}
+/** One clip (`GET /api/vlib/clips`). */
+export interface VlibClip {
+  id: number;
+  root: number | null;
+  /** Folder relative to the root, `/` between names; `''` = the root. */
+  dir: string;
+  name: string;
+  path: string;
+  size: number;
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  codec: string | null;
+  alpha: boolean;
+  /** 0 waiting, 1 done, 2 failed. */
+  thumbs: 0 | 1 | 2;
+  /** Screenshots it has (once `thumbs` is 1). */
+  shots: number;
+  v: number;
+  error?: string;
+  missing: boolean;
+  status: 'draft' | 'done';
+  rating: number;
+  notes?: string;
+  tags: string[];
+  /** Which of `tags` are automatic. */
+  auto?: string[];
+}
 
 // ---- Decks tab (deck-link crate) ----
 
@@ -448,7 +522,6 @@ export interface DecksView {
 
 /** Where the clock goes besides the sequencer, all at once if wanted (SPEC §18). */
 export interface ClockOutputs {
-  link: boolean;
   /** MIDI output ports. */
   midi: string[];
   /** Press Resolume's Resync when its 16-beat count is off. */
@@ -466,8 +539,6 @@ export interface ClockOutView {
     running: boolean;
     bpm: number | null;
     beat: number | null;
-    /** null: Link is off (or not used with this source). */
-    link_peers: number | null;
     outputs: { port: string; open: boolean; is_input: boolean }[];
   };
   settings: { deck: number | null; shift_ms: Record<ClockSource, number>; outputs: ClockOutputs };

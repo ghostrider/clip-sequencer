@@ -334,7 +334,7 @@ change in Resolume while `resolume-probe session` listened. Logs: `docs/samples/
 | Resync | **two** `parameter_update`s on `…/tempocontroller/resync` per press (press and release, ~100 ms apart; no value). In `m17-03` it was not pressed. | ✅ `m17-04` |
 | OSC output (Preferences → OSC → Output, 127.0.0.1:7001; off by default here) | only changes, each message **sent twice**: `/composition/tempocontroller/tempo` **normalised 0–1** over 20–500 BPM (`0.22993` = 130.37), `…/tempotap` and `…/resync` as `1` (press) / `0` (release), and the playing clip's `…/transport/position` (also as `/composition/selectedclip/…`, ~frame rate). **No beat or bar message**, also not over 20 s of steady tempo (~40 beats). | ✅ (logs not kept: `osc-m17*.jsonl` in the session scratchpad) |
 | Ableton Link state | not probed | ❓ |
-| `/composition/tempocontroller/resync` as OSC **input** | used since 0.6.1 with the 1 / 0 pair Resolume sends itself; not probed yet | ❓ |
+| `/composition/tempocontroller/resync` as OSC **input** | **ignored while Resolume's Link is on** (2026-12-27, Arena 7.26): int 1/0, float 1.0/0.0, no value, with and without a 100 ms hold; also WebSocket `trigger` and `set` true/false on its id (`set` answers `parameter_set`, but no `parameter_update` follows). The manual: Resync and Pause are disabled under Link. A Resync by hand with Link off counts from bar 1, and Link kept that count when turned on again. Link start/stop does not reset the count either. See `reports/Ableton Link and Resolume bar sync.md` | ✅ |
 
 Result: Resolume reports **tempo, transport, taps and resync**, over the WebSocket and over OSC, but never its
 **beat phase**. A tempo clock built on this runs its own beat grid at Resolume's BPM (start on Play, freeze

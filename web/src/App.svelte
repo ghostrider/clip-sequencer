@@ -19,6 +19,7 @@
   import StemsTab from './components/StemsTab.svelte';
   import DecksTab from './components/DecksTab.svelte';
   import LibraryTab from './components/LibraryTab.svelte';
+  import VideoLibraryTab from './components/VideoLibraryTab.svelte';
   import Splitter from './components/Splitter.svelte';
 
   // Panel widths of the Sequencer tab (drag the handles; remembered in this browser / window).
@@ -56,9 +57,9 @@
         return;
       }
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
       e.preventDefault();
-      app.setTab(({ '1': 'sequencer', '2': 'luts', '3': 'console', '4': 'stems', '5': 'decks', '6': 'library' } as const)[e.key as '1']);
+      app.setTab(({ '1': 'sequencer', '2': 'video', '3': 'luts', '4': 'decks', '5': 'library', '6': 'stems', '7': 'console' } as const)[e.key as '1']);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
@@ -80,6 +81,7 @@
     }
     if (e.key === 'Escape') {
       app.selectedStep = null;
+      app.selectedRange = null;
       app.selectedLane = null;
       app.selectedSection = null;
       app.relinking = false;
@@ -102,12 +104,27 @@
       else app.toggle(view, deck);
       return;
     }
+    // Copy the selected steps, paste them at the end of the lane (SPEC §9.3).
+    if (view && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+      if (app.copySteps(view)) e.preventDefault();
+      return;
+    }
+    if (view && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'v') {
+      if (app.pasteSteps(view)) e.preventDefault();
+      return;
+    }
     const sel = app.selectedStep;
     if (!view || !sel) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      app.edit({ op: 'remove_step', seq: view.sequence.id, lane: sel.lane, index: sel.index });
+      const run = app.stepSelection;
+      if (run && run.to > run.from) {
+        app.edit({ op: 'remove_steps', seq: view.sequence.id, lane: run.lane, index: run.from, count: run.to - run.from + 1 });
+      } else {
+        app.edit({ op: 'remove_step', seq: view.sequence.id, lane: sel.lane, index: sel.index });
+      }
       app.selectedStep = null;
+      app.selectedRange = null;
     } else if (e.key.toLowerCase() === 't') {
       // Tie the selected step to the one before, or untie it (SPEC §6 tie).
       const step = view.sequence.lanes[sel.lane]?.steps[sel.index];
@@ -139,6 +156,8 @@
     <DecksTab />
   {:else if app.tab === 'library'}
     <LibraryTab />
+  {:else if app.tab === 'video'}
+    <VideoLibraryTab />
   {:else}
     <div class="body seq-body" style:--left-w="{widths.left}px" style:--right-w="{widths.right}px">
       <SequenceList />
