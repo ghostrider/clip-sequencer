@@ -81,6 +81,7 @@
     }
     if (e.key === 'Escape') {
       app.selectedStep = null;
+      app.selectedRange = null;
       app.selectedLane = null;
       app.selectedSection = null;
       app.relinking = false;
@@ -103,12 +104,27 @@
       else app.toggle(view, deck);
       return;
     }
+    // Copy the selected steps, paste them at the end of the lane (SPEC §9.3).
+    if (view && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+      if (app.copySteps(view)) e.preventDefault();
+      return;
+    }
+    if (view && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'v') {
+      if (app.pasteSteps(view)) e.preventDefault();
+      return;
+    }
     const sel = app.selectedStep;
     if (!view || !sel) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      app.edit({ op: 'remove_step', seq: view.sequence.id, lane: sel.lane, index: sel.index });
+      const run = app.stepSelection;
+      if (run && run.to > run.from) {
+        app.edit({ op: 'remove_steps', seq: view.sequence.id, lane: run.lane, index: run.from, count: run.to - run.from + 1 });
+      } else {
+        app.edit({ op: 'remove_step', seq: view.sequence.id, lane: sel.lane, index: sel.index });
+      }
       app.selectedStep = null;
+      app.selectedRange = null;
     } else if (e.key.toLowerCase() === 't') {
       // Tie the selected step to the one before, or untie it (SPEC §6 tie).
       const step = view.sequence.lanes[sel.lane]?.steps[sel.index];

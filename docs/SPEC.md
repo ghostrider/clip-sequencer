@@ -661,7 +661,9 @@ Single screen, everything controlled from here (no separate live view).
     the deck's layers), **M** and **S** next to it while the sequence runs (§7.8), a one-line summary
     (`clip · loop · ↗ 1 beat`; mode, end, default transition, `↗ steps` when only steps have one) and the state
     pill (`idle` / `playing` / `yielded ↺` / `muted` / `rec`; the yielded pill is the "Resume lane" action).
-    Clicking the head selects the lane: its settings are in the **lane inspector** (§9.4).
+    Clicking the head selects the lane: its settings are in the **lane inspector** (§9.4). Dragging the head up or
+    down moves the lane (edit `move_lane`, one undo step; an accent line shows where it lands; the layer menu and
+    buttons in the head don't start a drag; added 2026-12-28). Display order only, like Move up / down.
   - Ruler: bars numbered, eighth subdivisions, sixteenths when zoomed in; zoom with Ctrl+wheel.
   - Steps as blocks, width proportional to length. States: normal (clip colour/thumbnail),
     rest (dashed), unresolved (red), selected (accent outline), playing (accent top edge),
@@ -694,6 +696,11 @@ Single screen, everything controlled from here (no separate live view).
     dragged, a marker like the playhead runs through the grid at the edge, labelled `bar.beat.sixteenth` and the
     step's new length (added 2026-11-27).
   - Drag a block → reorder within its lane. Alt-drag → duplicate.
+  - Shift+click a step in the selected step's lane → selects the run of adjacent steps between them (one lane only;
+    a plain click selects one step again). Ctrl+C copies the run; Ctrl+V appends it at the end of the selected
+    step's lane, or the selected lane, in any sequence (edit `insert_steps`, one undo step) and selects the pasted
+    run. A clip run pasted into a slot lane (or the reverse) is refused like any step of the wrong mode. Del removes
+    the run (`remove_steps`). The copy lives in the page only, not the system clipboard (added 2026-12-28).
   - Del → remove step. `R` → insert rest after selected step.
   - Space → start/stop selected sequence; Shift+Space → cue it (§3.3). Esc → deselect.
   - Undo/redo (Ctrl+Z / Ctrl+Shift+Z) for all edits in the session.

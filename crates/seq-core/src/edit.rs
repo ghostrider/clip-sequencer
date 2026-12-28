@@ -85,10 +85,25 @@ pub enum EditOp {
         index: usize,
         step: Step,
     },
+    /// Several steps at once, in order, starting at `index` (paste; one undo step).
+    /// `index` may equal the step count (append).
+    InsertSteps {
+        seq: Uuid,
+        lane: usize,
+        index: usize,
+        steps: Vec<Step>,
+    },
     RemoveStep {
         seq: Uuid,
         lane: usize,
         index: usize,
+    },
+    /// `count` adjacent steps from `index` (one undo step).
+    RemoveSteps {
+        seq: Uuid,
+        lane: usize,
+        index: usize,
+        count: usize,
     },
     SetStepLength {
         seq: Uuid,
@@ -346,12 +361,37 @@ pub fn apply_with(
             }
             l.steps.insert(*index, step.clone());
         }
+        EditOp::InsertSteps {
+            seq,
+            lane,
+            index,
+            steps,
+        } => {
+            let l = lane_mut(&mut f, *seq, *lane)?;
+            if *index > l.steps.len() {
+                return Err(EditError::NoSuchStep(*index));
+            }
+            l.steps.splice(*index..*index, steps.iter().cloned());
+        }
         EditOp::RemoveStep { seq, lane, index } => {
             let l = lane_mut(&mut f, *seq, *lane)?;
             if *index >= l.steps.len() {
                 return Err(EditError::NoSuchStep(*index));
             }
             l.steps.remove(*index);
+        }
+        EditOp::RemoveSteps {
+            seq,
+            lane,
+            index,
+            count,
+        } => {
+            let l = lane_mut(&mut f, *seq, *lane)?;
+            let end = index.saturating_add(*count);
+            if *count == 0 || end > l.steps.len() {
+                return Err(EditError::NoSuchStep(end.saturating_sub(1)));
+            }
+            l.steps.drain(*index..end);
         }
         EditOp::SetStepLength {
             seq,
@@ -684,6 +724,60 @@ mod tests {
         )
         .unwrap();
         assert_eq!(names(&f), ["-", "c"]);
+    }
+
+    #[test]
+    fn insert_and_remove_several_steps() {
+        let f = base();
+        let f = apply(
+            &f,
+            &EditOp::InsertSteps {
+                seq: A,
+                lane: 0,
+                index: 3,
+                steps: vec![Step::clip(clip("a"), 8), Step::clip(clip("b"), 4)],
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&f), ["a", "b", "c", "a", "b"]);
+        let f = apply(
+            &f,
+            &EditOp::RemoveSteps {
+                seq: A,
+                lane: 0,
+                index: 1,
+                count: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&f), ["a", "a", "b"]);
+        for (index, count) in [(2, 2), (0, 0), (3, 1)] {
+            assert!(apply(
+                &f,
+                &EditOp::RemoveSteps {
+                    seq: A,
+                    lane: 0,
+                    index,
+                    count,
+                },
+            )
+            .is_err());
+        }
+        let past_end = EditOp::InsertSteps {
+            seq: A,
+            lane: 0,
+            index: 4,
+            steps: vec![Step::clip(clip("x"), 8)],
+        };
+        assert!(apply(&f, &past_end).is_err());
+        // A slot step in a clip lane is refused like a single one.
+        let wrong = EditOp::InsertSteps {
+            seq: A,
+            lane: 0,
+            index: 0,
+            steps: vec![Step::slot(Some(2), 8)],
+        };
+        assert!(apply(&f, &wrong).is_err());
     }
 
     #[test]

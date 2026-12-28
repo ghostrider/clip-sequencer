@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   separate clock shifter.
 - **Beat indicator** in the status bar, like Resolume's: the beat in the bar, the bar within 4 bars, and a flash
   every 16 beats. It follows the sequencer's own bar count.
+- **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
+  the end of the lane (one undo step). Del removes the selected steps.
+- **Move lanes by dragging** their head up or down.
 
 ### Changed
 

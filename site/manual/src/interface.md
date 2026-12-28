@@ -85,7 +85,8 @@ Click a lane head for its settings in the **lane inspector** on the right:
 - what happens when the lane is shorter than the sequence: *Loop to end* (start the lane's steps again), *Hold*
   (keep the last clip playing), *Clear* (clear the layer and stay silent);
 - the **default transition** of its steps ([Transitions](transitions.md));
-- **Move up**, **Move down** (display only) and **Delete lane** (**Ctrl+Z** brings it back).
+- **Move up**, **Move down** (display only) and **Delete lane** (**Ctrl+Z** brings it back). You can also drag a
+  lane head up or down to move the lane; a line shows where it lands.
 
 The **ruler** numbers the bars, with eighth (and, zoomed in, sixteenth) ticks. Zoom with **Ctrl+mouse wheel** over
 the grid.
@@ -116,7 +117,9 @@ deletes sections. They are only marks for you: they don't change what plays.
 Editing: drag clips from the browser onto a lane; drag a step's **right edge** to resize (1/8 grid, **Shift** for
 1/16), or its **left edge** to move its start (the step before gives or takes the difference); while you drag, a
 marker through the grid shows where the edge is (`bar.beat.sixteenth`) and the new length; drag a step to move it within the lane, **Alt+drag** to copy it; **Del** removes the selected step, **R**
-inserts a one-bar rest after it; **Ctrl+Z** / **Ctrl+Shift+Z** undo and redo. All changes are saved automatically.
+inserts a one-bar rest after it. **Shift+click** another step in the same lane to select the steps from the selected
+one to it; **Ctrl+C** copies them and **Ctrl+V** adds them at the end of the lane of the selected step (or the
+selected lane, also in another sequence), so a run of steps repeats; **Del** removes the whole run; **Ctrl+Z** / **Ctrl+Shift+Z** undo and redo. All changes are saved automatically.
 
 ## Clip browser and step inspector
 

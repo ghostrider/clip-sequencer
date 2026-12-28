@@ -352,7 +352,9 @@ export type EditOp =
   | { op: 'set_lane_end'; seq: Uuid; lane: number; end: LaneEnd }
   | { op: 'set_lane_mode'; seq: Uuid; lane: number; mode: LaneMode }
   | { op: 'insert_step'; seq: Uuid; lane: number; index: number; step: Step }
+  | { op: 'insert_steps'; seq: Uuid; lane: number; index: number; steps: Step[] }
   | { op: 'remove_step'; seq: Uuid; lane: number; index: number }
+  | { op: 'remove_steps'; seq: Uuid; lane: number; index: number; count: number }
   | { op: 'set_step_length'; seq: Uuid; lane: number; index: number; length: number }
   | { op: 'move_step'; seq: Uuid; lane: number; from: number; to: number }
   | { op: 'set_step_clip'; seq: Uuid; lane: number; index: number; clip: ClipRef | null }
