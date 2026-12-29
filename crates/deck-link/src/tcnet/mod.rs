@@ -68,8 +68,8 @@ struct Packet {
 /// Our node: sockets, the node list, every packet on a broadcast channel.
 struct Node {
     me: Mutex<Me>,
-    /// Bound to the first broadcast port (60000). Everything is sent from here: PRO DJ LINK Bridge is reported to
-    /// ignore packets from any other source port (docs/tcnet-notes.md, "What a real Bridge does").
+    /// Bound to the first broadcast port (60000). Everything is sent from here: some versions of PRO DJ LINK Bridge
+    /// are reported to ignore packets from any other source port (docs/tcnet-notes.md; 1.1.67 does not).
     out: Arc<UdpSocket>,
     /// Ask for split data the way the spec says (unicast to the master's listener port) instead of the Bridge's
     /// way (broadcast to 60000). Flips when a request gets no answer at all.

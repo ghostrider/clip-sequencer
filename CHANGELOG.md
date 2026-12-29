@@ -27,8 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- **Pioneer (TCNet):** data requests now go out the way PRO DJ LINK Bridge is reported to expect them (from port
-  60000), and the waveform's colour and height are no longer swapped. Not yet checked with a real Bridge.
+- **Pioneer (TCNet):** the waveform's colour and height are no longer swapped (not yet checked with a real player).
+  Data requests go out from port 60000, which some versions of PRO DJ LINK Bridge are reported to need.
 
 ## [0.6.0] - 2026-12-23
 

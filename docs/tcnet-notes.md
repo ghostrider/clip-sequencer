@@ -88,13 +88,27 @@ forward, 10 fast reverse, 11 hold.
 - Track key: master, layer and track ID. TCNet data is per layer, so a track's data can only be fetched while it is
   loaded.
 
-## What a real Bridge does (reported by others, not checked by us)
+## What our Bridge does (probe of 2026-12-29)
+
+PRO DJ LINK Bridge 1.1.67 on another PC, protocol 3.5, **no players connected** (`tools/tcnet-probe.mjs`):
+
+- Opt-in: node type 2 (master), options 7: it wants a login for extended data. Listener port 65102.
+- **Source port and route don't matter here:** metrics were answered on all three routes (broadcast from 60000, unicast
+  from 60000, unicast from 65023), so the source port rule reported below does not hold for this version. Metadata
+  and mixer came three times in all, probably once per route, but too late for, or filtered out by, that probe.
+- **Mixer** data (150, 270 bytes) comes without login, with layer 0. All zero without a DJM.
+- **No answer and no error** for beat grid, cues, small and big waveform, artwork. Either the login or the missing
+  track; only a player with a track can tell.
+- Time packets have 154 bytes: **no on-air bytes** (154..161). On air has to come from the mixer packet.
+- Data comes from its port 60002, opt-ins to known nodes from 60009.
+
+## What a real Bridge does (reported by others)
 
 From the notes of [9c5s/node-tcnet](https://github.com/9c5s/node-tcnet) (docs/wiki, April 2026), tested by its author
 against PRO DJ LINK Bridge:
 
 - **Source port:** the Bridge only takes packets sent from port 60000, and data requests broadcast to 60000 with
-  node options 0. So we send everything from 60000. Metrics and metadata are asked for both ways (broadcast, and
+  node options 0 (not so with our 1.1.67, see above). We still send everything from 60000. Metrics and metadata are asked for both ways (broadcast, and
   unicast as the spec says); grid and waveforms one way, the other way after a request without any answer.
 - **Waveform bytes:** colour first, then level.
 - **Login:** beat grid, big waveform, cues and artwork need the TCNASDP login. It takes a secret that TC Supply gives

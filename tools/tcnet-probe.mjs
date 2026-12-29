@@ -57,6 +57,7 @@ if (!uni) { out("no free unicast port"); save(); process.exit(1); }
 try { uni.setRecvBufferSize(4 << 20); } catch { /* keep the default */ }
 out(`listening on ${BASE}..${BASE + 2} and ${uniPort}`);
 
+const loaded = new Set(); // layers 1..4 with a track length in the time packets
 const nodes = new Map(), counts = new Map(), hooks = new Set();
 const onMsg = local => (b, r) => {
   if (b.length < 24 || b.toString("latin1", 4, 7) !== "TCN" || b.readUInt16LE(0) === id) return;
@@ -68,6 +69,7 @@ const onMsg = local => (b, r) => {
     if (!nodes.has(key)) out(`node ${str(b, 8, 8)} "${str(b, 48, 16)}" by "${str(b, 32, 16)}" ${b[64]}.${b[65]}.${b[66]}, protocol ${b[2]}.${b[3]}, node type ${b[17]}, options ${b.readUInt16LE(18)}${b.readUInt16LE(18) & 1 ? " (NEEDS LOGIN for extended data)" : ""}, at ${r.address}:${b.readUInt16LE(26)}`);
     nodes.set(key, { key, name: str(b, 8, 8), address: r.address, port: b.readUInt16LE(26), nodeType: b[17] });
   }
+  if (type === 254 && b.length >= 104) for (let i = 0; i < 4; i++) if (b.readUInt32LE(56 + i * 4)) loaded.add(i + 1);
   for (const h of hooks) h(key, type, b);
 };
 [...socks, uni].forEach(s => s.on("message", onMsg(s.address().port)));
@@ -93,21 +95,23 @@ const ROUTES = {
 const masters = [...nodes.values()].filter(n => n.nodeType !== 4);
 if (!nodes.size) out("NO TCNET NODE FOUND. Is the Bridge running, with its TCNet interface set to this network?");
 else if (!masters.length) out("only slave nodes found; set the Bridge's TCNet node mode to Auto or Master");
+const layers = loaded.size ? [...loaded].sort() : [1];
+if (masters.length) out(loaded.size ? `layers with a track: ${layers.join(", ")}` : "no layer has a track: 'no answer' below may just mean there is nothing to send");
 for (const n of masters) for (const [route, send] of Object.entries(ROUTES)) {
   out(`\nrequests to ${n.name} at ${n.address}, route ${route}`);
-  for (const [t, name] of Object.entries(TYPES)) for (const layer of [1]) {
+  for (const [t, name] of Object.entries(TYPES)) for (const layer of layers) {
     const got = [];
     const h = (key, type, b) => {
       if (key !== n.key) return;
       if (type === 13 && b.length >= 30 && b[24] === +t) got.push(`error ${b.readUInt16LE(26)} (${CODES[b.readUInt16LE(26)] ?? "?"})`);
-      if ((type === 200 || type === 204) && b[24] === +t && b[25] === layer) got.push(`${b.length} bytes`);
+      if ((type === 200 || type === 204) && b[24] === +t && (b[25] === layer || b[25] === 0)) got.push(`${b.length} bytes`);
     };
     hooks.add(h);
     const b = packet(20, 26); b[24] = +t; b[25] = layer;
     send(b, n);
-    await sleep(700);
+    await sleep(1500);
     hooks.delete(h);
-    out(`  ${name.padEnd(15)} ${got.length ? [...new Set(got)].join(", ") + (got.length > 1 ? ` (${got.length} packets)` : "") : "no answer"}`);
+    out(`  layer ${layer} ${name.padEnd(15)} ${got.length ? [...new Set(got)].join(", ") + (got.length > 1 ? ` (${got.length} packets)` : "") : "no answer"}`);
   }
 }
 clearInterval(timer);
