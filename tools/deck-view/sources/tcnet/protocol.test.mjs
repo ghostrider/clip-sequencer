@@ -95,12 +95,12 @@ test("split data: size 26, total 30, packet number 34, payload 42; beat grid ent
   assert.deepEqual(back[4], { beat: 5, downbeat: true, ms: 2125 });
 });
 
-test("waveform: pairs of level and colour; small waveform is one packet of 2400 bytes", () => {
+test("waveform: pairs of colour and level; small waveform is one packet of 2400 bytes", () => {
   const level = Uint8Array.from({ length: 1200 }, (_, i) => i % 256), color = Uint8Array.from({ length: 1200 }, () => 7);
   const pk = P.chunks(me(), P.DATA.SMALL_WAVE, 1, P.encodeWave(level, color), 2400);
   assert.equal(pk.length, 1);
   assert.equal(pk[0].length, 2442);
-  assert.deepEqual([pk[0][42], pk[0][43], pk[0][44]], [0, 7, 1]);
+  assert.deepEqual([pk[0][42], pk[0][43], pk[0][44]], [7, 0, 7]);
   const w = P.decodeWave(P.parseChunk(pk[0]).payload);
   assert.equal(w.level[300], 300 % 256);
   assert.equal(w.color[300], 7);
