@@ -934,9 +934,13 @@
   .sw.line { background: #4a5059; }
   .sw.line > span { position: absolute; top: 0; bottom: 0; }
 
-  .decks { display: flex; flex-direction: column; gap: 10px; }
-  .decks.grid { display: grid; grid-template-columns: 1fr 1fr; }
-  .deck { background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; min-width: 0; }
+  /* The decks fill the tab: the zoom view takes the height that is left (two stacked, or a 2×2 grid). */
+  .decks { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; }
+  .decks.grid { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }
+  .deck { background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; min-width: 0; display: flex; flex-direction: column; flex: 1 1 auto; }
+  .deck > * { flex: none; }
+  .deck > .zoom-wrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 170px; }
+  .grid .deck > .zoom-wrap { min-height: 130px; }
   /* An empty deck keeps its size (nothing jumps when tracks change); only the header is dimmed. */
   .deck.empty .info { opacity: .55; }
   .info { display: flex; align-items: center; gap: 12px; padding: 8px 10px; }
@@ -963,7 +967,7 @@
   .nums span { color: var(--muted); }
   .nums > div > span:first-child { margin-right: 5px; }
   canvas { display: block; width: 100%; background: #000; }
-  canvas.zoom { height: 170px; cursor: grab; touch-action: none; }
+  canvas.zoom { flex: 1 1 auto; height: 170px; min-height: 0; cursor: grab; touch-action: none; }
   canvas.zoom:active { cursor: grabbing; }
   canvas.over { height: 56px; border-top: 1px solid var(--line-soft); cursor: pointer; touch-action: none; }
   .zoom-wrap { position: relative; }
@@ -1015,6 +1019,8 @@
   /* Four decks: 2x2 (1 2 / 3 4), compact so both rows fit on one screen. */
   .grid .info { gap: 8px; flex-wrap: wrap; }
   .grid canvas.zoom { height: 130px; }
+  /* Sized by the flex layout only: its drawing size follows its CSS size, so it must not size itself. */
+  .deck > .zoom-wrap canvas.zoom { flex: 1 1 0; height: 0; }
   .grid .bands button { padding: 1px 5px; font-size: 10px; }
   .grid .shift .lbl { display: none; }
   .grid .nums { gap: 10px; }
