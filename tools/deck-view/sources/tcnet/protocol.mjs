@@ -252,31 +252,32 @@ export function encodeBeatGrid(beats) {
   return data;
 }
 
-/** Waveform payload (small: 1200 bars; big: depends on track length): pairs of bar level and bar colour. The spec
- *  says "odd bytes are levels, even bytes colours", counted from 1: byte 0 level, byte 1 colour. */
+/** Waveform payload (small: 1200 bars; big: depends on track length): pairs of bar colour and bar level. The
+ *  spec says "odd bytes are levels, even bytes colours", counted from 0: byte 0 colour, byte 1 level. */
 export function decodeWave(data) {
   const n = data.length >> 1, level = new Uint8Array(n), color = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { level[i] = data[2 * i]; color[i] = data[2 * i + 1]; }
+  for (let i = 0; i < n; i++) { color[i] = data[2 * i]; level[i] = data[2 * i + 1]; }
   return { level, color };
 }
 
 export function encodeWave(level, color) {
   const data = Buffer.alloc(level.length * 2);
-  for (let i = 0; i < level.length; i++) { data[2 * i] = level[i]; data[2 * i + 1] = color[i]; }
+  for (let i = 0; i < level.length; i++) { data[2 * i] = color[i]; data[2 * i + 1] = level[i]; }
   return data;
 }
 
 // ---- A node on the network -----------------------------------------------------------------------------------
 
-/** Subnet broadcast addresses of the IPv4 interfaces. */
-function broadcastAddresses() {
+/** Subnet broadcast addresses of the IPv4 interfaces (`peer`: only the one on its subnet, else 255.255.255.255). */
+function broadcastAddresses(peer) {
   const out = [];
   for (const list of Object.values(os.networkInterfaces())) for (const a of list ?? []) {
     if (a.family !== "IPv4" || a.internal) continue;
     const ip = a.address.split(".").map(Number), mask = a.netmask.split(".").map(Number);
+    if (peer && peer.split(".").some((v, i) => (v & mask[i]) !== (ip[i] & mask[i]))) continue;
     out.push(ip.map((v, i) => (v & mask[i]) | (~mask[i] & 255)).join("."));
   }
-  return out;
+  return peer && !out.length ? ["255.255.255.255"] : out;
 }
 
 const bind = (port, reuseAddr) => new Promise((res, rej) => {
@@ -321,7 +322,7 @@ export class TcnetNode extends EventEmitter {
     const now = Date.now();
     for (const [k, n] of this.nodes) if (now - n.seen > 5000) { this.nodes.delete(k); this.emit("nodeGone", n); }
     const b = optIn(this.me, { nodeCount: this.nodes.size, listenerPort: this.listenerPort, uptime: Math.floor((now - this.started) / 1000) });
-    if (this.broadcast) for (const a of broadcastAddresses()) this.uni.send(b, PORT.BROADCAST, a);
+    if (this.broadcast) for (const a of broadcastAddresses()) this.out.send(b, PORT.BROADCAST, a);
     for (const n of this.nodes.values()) this.send(n, b);
   }
 
@@ -346,13 +347,21 @@ export class TcnetNode extends EventEmitter {
     } else if (h.type === MSG.TIME_SYNC) {
       const t = parseTimeSync(b);
       // Step 0 asks us for our timer; answer to the port it names.
-      if (t?.step === 0) this.uni.send(timeSync(this.me, { step: 1, listenerPort: this.listenerPort, remoteTimestamp: h.timestamp }), t.listenerPort, r.address);
+      if (t?.step === 0) this.out.send(timeSync(this.me, { step: 1, listenerPort: this.listenerPort, remoteTimestamp: h.timestamp }), t.listenerPort, r.address);
     }
     if (node) node.seen = Date.now();
     this.emit("packet", h, b, r, node);
   }
 
-  send(node, b) { this.uni.send(b, node.listenerPort, node.address); }
+  /** Everything goes out from the first broadcast port: PRO DJ LINK Bridge is reported to ignore other source ports. */
+  get out() { return this.sockets[0]; }
+  send(node, b) { this.out.send(b, node.listenerPort, node.address); }
+  /** A request both ways: broadcast to 60000 (the Bridge) and unicast (the spec). A second answer does no harm. */
+  ask(node, dataType, layer) {
+    const b = request(this.me, dataType, layer);
+    this.out.send(b, PORT.BROADCAST, broadcastAddresses(node.address)[0]);
+    this.send(node, b);
+  }
 
   /**
    * Ask `node` for data and wait for it. Resolves { data: Buffer, packets } for split data (beat grid, waveforms,
@@ -385,7 +394,7 @@ export class TcnetNode extends EventEmitter {
       };
       const t = setTimeout(() => done(parts.size ? { ...join(), partial: true } : null), timeout);
       this.on("packet", on);
-      this.send(node, request(this.me, dataType, layer));
+      this.ask(node, dataType, layer);
     });
   }
 
@@ -393,7 +402,7 @@ export class TcnetNode extends EventEmitter {
     clearInterval(this.timer);
     try {
       const b = optOut(this.me, { nodeCount: this.nodes.size, listenerPort: this.listenerPort });
-      if (this.broadcast) for (const a of broadcastAddresses()) this.uni.send(b, PORT.BROADCAST, a);
+      if (this.broadcast) for (const a of broadcastAddresses()) this.out.send(b, PORT.BROADCAST, a);
       for (const n of this.nodes.values()) this.send(n, b);
     } catch { /* closing anyway */ }
     setTimeout(() => { for (const s of this.sockets) try { s.close(); } catch { /* already closed */ } }, 100);

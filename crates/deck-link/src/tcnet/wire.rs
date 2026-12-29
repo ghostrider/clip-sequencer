@@ -169,7 +169,8 @@ pub fn opt_out(me: &mut Me, node_count: u16, listener_port: u16, micros: u32) ->
     b
 }
 
-/// Request (26 bytes): data type 24, layer 25. Unicast to the master's listener port.
+/// Request (26 bytes): data type 24, layer 25. By the spec unicast to the master's listener port; the Bridge
+/// wants it broadcast to 60000.
 pub fn request(me: &mut Me, data_type: u8, layer: u8, micros: u32) -> Vec<u8> {
     let mut b = header(me, msg::REQUEST, 26, micros);
     b[24] = data_type;
@@ -379,9 +380,10 @@ pub fn decode_beat_grid(d: &[u8]) -> Vec<GridBeat> {
         .collect()
 }
 
-/// Waveform: pairs of bar level and bar colour ("odd bytes are levels, even bytes colours", counted from 1).
+/// Waveform: pairs of bar colour and bar level -> (levels, colours). The spec's "odd bytes are levels, even bytes
+/// colours" counts from 0; node-tcnet checked that on a real Bridge (docs/tcnet-notes.md).
 pub fn decode_wave(d: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    d.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).unzip()
+    d.as_chunks::<2>().0.iter().map(|p| (p[1], p[0])).unzip()
 }
 
 #[cfg(test)]
@@ -563,7 +565,7 @@ mod tests {
         );
         assert_eq!(
             decode_wave(&[10, 200, 20, 100]),
-            (vec![10, 20], vec![200, 100])
+            (vec![200, 100], vec![10, 20])
         );
     }
 }

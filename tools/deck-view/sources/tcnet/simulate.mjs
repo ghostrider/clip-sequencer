@@ -125,6 +125,9 @@ log(`TCNet simulator on unicast port ${net.listenerPort}; waiting for a deck vie
 net.on("node", n => log(`deck view joined: ${n.address}:${n.listenerPort}`));
 net.on("nodeGone", n => log(`deck view left: ${n.address}`));
 
+// --bridge: like PRO DJ LINK Bridge, only take requests sent from the first broadcast port (docs/tcnet-notes.md).
+const likeBridge = process.argv.includes("--bridge"), BASE = +(process.env.TCNET_PORT_BASE ?? 60000);
+
 const layerList = () => Array.from({ length: LAYERS }, (_, i) => {
   const d = decks.get(i + 1);
   if (!d || i >= 4) return { state: STATE.IDLE };
@@ -138,6 +141,7 @@ setInterval(() => { const b = status(net.me, { nodeCount: net.nodes.size, listen
 
 net.on("packet", (h, b, r, node) => {
   if (h.type !== MSG.REQUEST || !node) return;
+  if (likeBridge && r.port !== BASE) return;
   const type = b[24], layer = b[25], d = decks.get(layer);
   const reply = pkts => { for (const p of [].concat(pkts)) net.send(node, p); };
   const fail = code => reply(errorPacket(net.me, { dataType: type, layer, code, messageType: MSG.REQUEST }));

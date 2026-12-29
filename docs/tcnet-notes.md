@@ -68,8 +68,8 @@ data, 101 control, 128 text, 132 keyboard, 200 data, 204 data file (artwork), 25
     at most 2400 payload bytes per packet (2442 bytes in all), big waveform 4800.
   - **Beat grid**: 8 bytes per beat at beat number × 8 (offset in the packet: beat × 8 − packet number × 2400):
     beat number (u16), type (20 downbeat, 10 upbeat), reserved, time ms (u32).
-  - **Small waveform**: 1200 bars, **big waveform**: length depends on the track; each bar a level byte and a
-    colour byte. Drawing as described in the spec: red = green = colour value, blue = 255 (Pioneer's blue look).
+  - **Small waveform**: 1200 bars, **big waveform**: length depends on the track; each bar a colour byte and a
+    level byte. Drawing as described in the spec: red = green = colour value, blue = 255 (Pioneer's blue look).
   - Cue data (12) and mixer data (150) are in the spec but not used yet.
 
 Layer states: 0 idle, 3 playing, 4 looping, 5 paused, 6 stopped, 7 cue button down, 8 platter down, 9 fast
@@ -88,11 +88,30 @@ forward, 10 fast reverse, 11 hold.
 - Track key: master, layer and track ID. TCNet data is per layer, so a track's data can only be fetched while it is
   loaded.
 
+## What a real Bridge does (reported by others, not checked by us)
+
+From the notes of [9c5s/node-tcnet](https://github.com/9c5s/node-tcnet) (docs/wiki, April 2026), tested by its author
+against PRO DJ LINK Bridge:
+
+- **Source port:** the Bridge only takes packets sent from port 60000, and data requests broadcast to 60000 with
+  node options 0. So we send everything from 60000. Metrics and metadata are asked for both ways (broadcast, and
+  unicast as the spec says); grid and waveforms one way, the other way after a request without any answer.
+- **Waveform bytes:** colour first, then level.
+- **Login:** beat grid, big waveform, cues and artwork need the TCNASDP login. It takes a secret that TC Supply gives
+  to licensed partners; we don't have one and don't take one from other products. Ask: dev@eiglive.com. Whether the
+  small waveform needs it is not stated.
+- **Bridge on the same PC:** some metrics fields may be 0. Time packets may have current time, total time and beat
+  marker at 0 (its author has not checked that again). If so, there is no playhead from them.
+- Metadata: track ID and key are always 0; the status packet has the track ID.
+
+`tools/tcnet-probe.mjs` shows what the Bridge at hand answers to which way of asking (no players needed).
+
 ## Open points (to check against a real Bridge)
 
 1. **BPM unit**: the spec gives "0.01~999.99" for a u32 without saying how it is encoded; read as hundredths.
    The adapter logs the first raw value.
-2. **Waveform byte order**: "odd bytes are levels, even bytes colours"; read as level first (counting from 1).
+2. **Waveform byte order**: "odd bytes are levels, even bytes colours"; read as colour first (counting from 0, see
+   above).
 3. **UTF-16 byte order** in the metadata: not stated; little endian is assumed, big endian is detected.
 4. **Packet numbers**: 0- or 1-based is not stated (the beat grid offset formula suggests 0); the adapter only
    sorts and joins them, so either works.

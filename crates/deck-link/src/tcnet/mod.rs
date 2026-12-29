@@ -7,6 +7,7 @@ pub mod wire;
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -67,7 +68,12 @@ struct Packet {
 /// Our node: sockets, the node list, every packet on a broadcast channel.
 struct Node {
     me: Mutex<Me>,
-    uni: Arc<UdpSocket>,
+    /// Bound to the first broadcast port (60000). Everything is sent from here: PRO DJ LINK Bridge is reported to
+    /// ignore packets from any other source port (docs/tcnet-notes.md, "What a real Bridge does").
+    out: Arc<UdpSocket>,
+    /// Ask for split data the way the spec says (unicast to the master's listener port) instead of the Bridge's
+    /// way (broadcast to 60000). Flips when a request gets no answer at all.
+    spec_route: AtomicBool,
     listener_port: u16,
     started: Instant,
     peers: Mutex<HashMap<String, Peer>>,
@@ -77,12 +83,13 @@ struct Node {
 impl Node {
     async fn start(stop: &CancellationToken) -> Result<Arc<Node>, String> {
         let base = port_base();
-        let mut shared = Vec::new();
+        let mut socks = Vec::new();
         for p in [base, base + 1, base + 2] {
-            shared.push(
+            socks.push(Arc::new(
                 net::udp(p, true, None).map_err(|e| format!("cannot listen on UDP {p}: {e}"))?,
-            );
+            ));
         }
+        let out = socks[0].clone();
         let (uni, listener_port) = (UNICAST_FIRST..=u16::MAX)
             .find_map(|p| net::udp(p, false, Some(RECV_BUFFER)).ok().map(|s| (s, p)))
             .ok_or("no free TCNet unicast port (65023..65535)")?;
@@ -102,14 +109,14 @@ impl Node {
                 minor: 5,
                 seq: 0,
             }),
-            uni: Arc::new(uni),
+            out,
+            spec_route: AtomicBool::new(false),
             listener_port,
             started: Instant::now(),
             peers: Mutex::new(HashMap::new()),
             packets: broadcast::channel(4096).0,
         });
-        let mut socks: Vec<Arc<UdpSocket>> = shared.into_iter().map(Arc::new).collect();
-        socks.push(node.uni.clone());
+        socks.push(Arc::new(uni));
         for s in socks {
             let (node, stop) = (node.clone(), stop.clone());
             tokio::spawn(async move {
@@ -136,7 +143,7 @@ impl Node {
     }
 
     fn send_to(&self, b: &[u8], addr: Ipv4Addr, port: u16) {
-        let _ = self.uni.try_send_to(b, (addr, port).into());
+        let _ = self.out.try_send_to(b, (addr, port).into());
     }
 
     fn send(&self, p: &Peer, b: &[u8]) {
@@ -254,15 +261,26 @@ impl Node {
         self.peers.lock().unwrap().get(k).cloned()
     }
 
-    fn ask(&self, p: &Peer, data_type: u8, layer: u8) {
+    fn ask_by(&self, p: &Peer, data_type: u8, layer: u8, spec_route: bool) {
         let b = self.packet(|me, us| request(me, data_type, layer, us));
-        self.send(p, &b);
+        if spec_route {
+            self.send(p, &b);
+        } else {
+            self.send_to(&b, net::broadcast_for(p.addr), port_base());
+        }
+    }
+
+    /// Asks for data that fits one packet, both ways: a second answer does no harm.
+    fn ask(&self, p: &Peer, data_type: u8, layer: u8) {
+        self.ask_by(p, data_type, layer, false);
+        self.ask_by(p, data_type, layer, true);
     }
 
     /// Asks `p` for split data (beat grid, waveforms) and collects the packets in order.
     async fn fetch(&self, p: &Peer, data_type: u8, layer: u8, wait: Duration) -> Fetched {
         let mut rx = self.packets.subscribe();
-        self.ask(p, data_type, layer);
+        let spec_route = self.spec_route.load(Ordering::Relaxed);
+        self.ask_by(p, data_type, layer, spec_route);
         let deadline = tokio::time::Instant::now() + wait;
         let mut parts: HashMap<u32, Vec<u8>> = HashMap::new();
         let mut total = 0u32;
@@ -307,6 +325,7 @@ impl Node {
             }
         }
         if parts.is_empty() {
+            self.spec_route.store(!spec_route, Ordering::Relaxed); // the next try goes the other way
             Fetched::Nothing
         } else {
             Fetched::Partial(parts.len() as u32, total)
@@ -802,7 +821,7 @@ mod tests {
 
     #[test]
     fn waveform_scaling() {
-        let w = waveform(&[0, 0, 100, 128, 50, 255], 3.0);
+        let w = waveform(&[0, 0, 128, 100, 255, 50], 3.0);
         assert_eq!(w.values, vec![0, 255, 127]);
         assert_eq!(w.tint, Some(vec![0, 128, 255]));
         assert_eq!(w.seconds_per_point, 1.0);

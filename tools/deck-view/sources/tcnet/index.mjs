@@ -4,7 +4,7 @@
 // Layers 1..4 are decks 1..4. Protocol: ./protocol.mjs, docs/tcnet-notes.md.
 import { DeckSource } from "../source.mjs";
 import { TcnetNode, MSG, DATA, NODE_TYPE, OPTION, STATE, CODE, parseTime, parseMetrics, parseMetadata, parseStatus,
-  bpmOf, decodeBeatGrid, decodeWave, request as requestPacket } from "./protocol.mjs";
+  bpmOf, decodeBeatGrid, decodeWave } from "./protocol.mjs";
 
 const DECKS = 4;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -120,17 +120,16 @@ export class TcnetSource extends DeckSource {
     const n = this.#masterNode(), L = this.#layer(d);
     if (!n || Date.now() - L.metaAsked < 500) return;
     L.metaAsked = Date.now();
-    this.net.send(n, this.#req(DATA.METADATA, d));
-    this.net.send(n, this.#req(DATA.METRICS, d));
+    this.net.ask(n, DATA.METADATA, d);
+    this.net.ask(n, DATA.METRICS, d);
   }
-  #req(type, layer) { return requestPacket(this.net.me, type, layer); }
 
   #poll() {
     const n = this.#masterNode();
     if (!n) return;
     for (let d = 1; d <= DECKS; d++) {
       if (!this.#loaded(d)) continue;
-      this.net.send(n, this.#req(DATA.METRICS, d));
+      this.net.ask(n, DATA.METRICS, d);
       if (this.#layer(d).metaFor !== this.#trackKey(d)) this.#askMeta(d);
     }
   }
