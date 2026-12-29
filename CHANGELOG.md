@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
   the end of the lane (one undo step). Del removes the selected steps.
 - **Move lanes by dragging** their head up or down.
+- **Smoother waveforms** in the Decks tab: no more flicker while the track scrolls (each pixel shows the peak of what
+  it covers, the picture moves by whole pixels, soft edges).
 - **Pioneer waveforms and beat grids** in the Decks tab: the PRO DJ LINK Bridge doesn't pass them on, so the app
   reads them from the players' USB stick or SD card over Pro DJ Link (it shows up as player 6 for a minute while it
   loads a track; **As player** picks another number). CDJ-3000s give the 3-band waveform.

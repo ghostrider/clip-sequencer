@@ -144,18 +144,34 @@ function bandsAt(ov: Waveform, t: number, out: number[]): number[] | null {
   return out;
 }
 
+/** The highest band values between t0 and t1 (linear between points, 0..1), or null outside the track. A column
+ *  shows the peak of all it covers: sampling one point per column would drop peaks and make them flicker. */
+function bandsMax(ov: Waveform, t0: number, t1: number, out: number[], tmp: number[]): number[] | null {
+  if (!bandsAt(ov, t0, out)) {
+    if (!bandsAt(ov, t1, out)) return null;
+  } else if (bandsAt(ov, t1, tmp)) {
+    for (let b = 0; b < out.length; b++) if (tmp[b] > out[b]) out[b] = tmp[b];
+  }
+  const B = ov.bands.length;
+  const i0 = Math.max(0, Math.ceil(t0 / ov.secondsPerPoint - 0.5)), i1 = Math.min(ov.points - 1, Math.floor(t1 / ov.secondsPerPoint - 0.5));
+  for (let i = i0; i <= i1; i++) {
+    for (let b = 0; b < B; b++) { const v = ov.values[i * B + b] / 255; if (v > out[b]) out[b] = v; }
+  }
+  return out;
+}
+
 /** Mirrored waveform as pixels: per column the band heights, colours added where bands overlap (an ImageData
  *  is far cheaper than thousands of 1-px rectangles). W, H in device pixels; tOf(x): time of device column x. */
-function waveImage(D: DeckRt, slot: 'overPx' | 'zoomImg', W: number, H: number, ov: Waveform, tOf: (x: number) => number, T: WaveTheme) {
+function waveImage(D: DeckRt, slot: 'overPx' | 'zoomImg', W: number, H: number, ov: Waveform, tOf: (x: number) => number, T: WaveTheme, span: number) {
   let img = D[slot];
   if (!img || img.width !== W || img.height !== H) img = D[slot] = new ImageData(W, H);
   const px = new Uint32Array(img.data.buffer);
   px.fill(0);
-  const mid = H / 2, v = [0, 0, 0], h = [0, 0, 0], B = Math.min(3, ov.bands.length), on = D.bands;
+  const mid = H / 2, v = [0, 0, 0], tmp = [0, 0, 0], h = [0, 0, 0], B = Math.min(3, ov.bands.length), on = D.bands;
   const rgb = T.band.map((c) => [...c]);
   for (let x = 0; x < W; x++) {
     const t = tOf(x);
-    if (!bandsAt(ov, t, v)) continue;
+    if (!(span > 0 ? bandsMax(ov, t - span / 2, t + span / 2, v, tmp) : bandsAt(ov, t, v))) continue;
     if (ov.tint) {
       const i = Math.min(ov.points - 1, Math.max(0, Math.floor(t / ov.secondsPerPoint)));
       [rgb[0][0], rgb[0][1], rgb[0][2]] = T.tint(ov.tint[i] ?? 0);
@@ -165,10 +181,17 @@ function waveImage(D: DeckRt, slot: 'overPx' | 'zoomImg', W: number, H: number, 
     if (hm < 0) continue;
     const y0 = Math.max(0, Math.floor(mid - hm)), y1 = Math.min(H - 1, Math.ceil(mid + hm));
     for (let y = y0; y <= y1; y++) {
+      // How much of this pixel row each band covers (0..1): soft edges instead of steps.
       const d = Math.abs(y + 0.5 - mid);
-      let r = 0, g = 0, bl = 0;
-      for (let b = 0; b < B; b++) if (d <= h[b]) { r += rgb[b][0]; g += rgb[b][1]; bl += rgb[b][2]; }
-      if (r | g | bl) px[y * W + x] = 0xff000000 | (Math.min(T.cap, bl) << 16) | (Math.min(T.cap, g) << 8) | Math.min(T.cap, r);
+      let r = 0, g = 0, bl = 0, a = 0;
+      for (let b = 0; b < B; b++) {
+        const c = Math.min(1, Math.max(0, h[b] - d + 0.5));
+        if (c > 0) { r += rgb[b][0] * c; g += rgb[b][1] * c; bl += rgb[b][2] * c; if (c > a) a = c; }
+      }
+      if (a > 0) {
+        const k = 1 / a; // colour at full strength, coverage as alpha
+        px[y * W + x] = (Math.round(a * 255) << 24) | (Math.min(T.cap, Math.round(bl * k)) << 16) | (Math.min(T.cap, Math.round(g * k)) << 8) | Math.min(T.cap, Math.round(r * k));
+      }
     }
   }
   return img;
@@ -183,7 +206,12 @@ export function drawZoom(D: DeckRt, c: HTMLCanvasElement, zoomS: number, T: Wave
   const tOf = (x: number) => pos + (x - px) * sPerPx;
   const grid = D.track?.grid, dpr = devicePixelRatio || 1;
   const zw = D.track?.detail ?? D.track?.overview;
-  if (zw) g.putImageData(waveImage(D, 'zoomImg', c.width, c.height, zw, (x) => tOf(x / dpr), T), 0, 0);
+  if (zw) {
+    // Columns at fixed times (multiples of one column's span): the picture moves by whole pixels as the track plays,
+    // so a column always shows the same part of the track and nothing shimmers.
+    const span = sPerPx / dpr, k0 = Math.round(tOf(0) / span);
+    g.putImageData(waveImage(D, 'zoomImg', c.width, c.height, zw, (x) => (k0 + x) * span, T, span), 0, 0);
+  }
   if (grid?.markers?.length) {
     const b0 = Math.ceil(beatAt(grid, tOf(0))!), b1 = Math.floor(beatAt(grid, tOf(W))!);
     const phrases: [number, number][] = [];
@@ -233,7 +261,7 @@ export function drawOver(D: DeckRt, c: HTMLCanvasElement, zoomS: number, T: Wave
     const o = document.createElement('canvas');
     o.width = c.width; o.height = c.height;
     const og = o.getContext('2d')!, d = devicePixelRatio || 1;
-    og.putImageData(waveImage(D, 'overPx', o.width, o.height, ov, (x) => (x / o.width) * len, T), 0, 0);
+    og.putImageData(waveImage(D, 'overPx', o.width, o.height, ov, (x) => ((x + 0.5) / o.width) * len, T, len / o.width), 0, 0);
     og.setTransform(d, 0, 0, d, 0, 0);
     const grid = D.track!.grid;
     if (grid?.markers?.length) {
