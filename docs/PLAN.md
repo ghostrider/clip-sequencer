@@ -570,6 +570,16 @@ Decks tab first.
       status, untagged, missing.
 - [x] Tag manager: rename (merges), delete. Status draft / done, rating, notes.
 
+## M39 — Pioneer beat grids and waveforms over Pro DJ Link (requested by Uli 2026-12-29, SPEC §18, notes `docs/prodjlink-notes.md`)  ✓ built 2026-12-29
+- [x] Probe: the Bridge withholds TCNet data 8/16/32; the players' dbserver is closed; their file server answers
+      once we announce ourselves (checked live, nothing shown on the players).
+- [x] `deck-link::prolink`: keep-alives as player 6 while fetching, file server client (MOUNT v1, NFS v2),
+      `export.pdb` tracks table, ANLZ beat grid and waveforms (3-band, blue as fallback); unit tests.
+- [x] TCNet asks Pro DJ Link first, by track ID and title; checked live: three decks with beat grid and 3-band
+      waveforms, tracks from another player's USB found too.
+- [ ] Live in the desktop app: the Decks tab draws them (checked over the API only).
+- [x] A setting for the player number ("As player" 1..6, `prolink_player` in the settings).
+
 ## M37 — Video Library: auto-tagging without models (SPEC §19, planned)
 - [ ] From the file (resolution, portrait, alpha, frame rate, length, codec) and the name / folder (suggestions).
 - [ ] Colours (main colours, warm / cold, dark / bright, saturated / mono, black background), motion, seamless loop.

@@ -418,6 +418,7 @@ export type Command =
   | { cmd: 'decks_subscribe' }
   | { cmd: 'decks_unsubscribe' }
   | { cmd: 'set_deck_source'; source: DeckSource }
+  | { cmd: 'set_prolink_player'; player: number }
   | { cmd: 'set_clock_deck'; deck: number | null }
   | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
   | { cmd: 'set_clock_outputs'; outputs: ClockOutputs }
@@ -512,6 +513,8 @@ export type DeckSource = 'off' | 'stagelinq' | 'tcnet';
 /** `decks` message: the source, its connection and what is on each deck. */
 export interface DecksView {
   source: DeckSource;
+  /** Pioneer: the player number the app announces as on Pro DJ Link to read the players' media (1..6). */
+  prolinkPlayer: number;
   status: { connected: boolean; device?: string; message: string };
   decks: DeckState[];
   /** Which library entry each deck plays (keyed by deck number). */

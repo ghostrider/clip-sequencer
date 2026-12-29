@@ -619,6 +619,10 @@ enum ClientMsg {
     SetDeckSource {
         source: deck_link::SourceKind,
     },
+    /// Decks, Pioneer: our player number on Pro DJ Link (1..6), saved in the settings.
+    SetProlinkPlayer {
+        player: u8,
+    },
     /// Track library (SPEC §17): import the stem tagger's folder (runs in the background; a notice says how it went).
     LibraryImport {
         folder: String,
@@ -919,6 +923,10 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         set_deck_source(&ctx, source).await;
                         continue;
                     }
+                    Ok(ClientMsg::SetProlinkPlayer { player }) => {
+                        set_prolink_player(&ctx, player).await;
+                        continue;
+                    }
                     Ok(ClientMsg::LogUnsubscribe) => {
                         logs = None;
                         batch.clear();
@@ -1074,6 +1082,7 @@ fn decks_msg(
         "decks",
         &json!({
             "source": *source.borrow_and_update(),
+            "prolinkPlayer": deck_link::prolink::player(),
             "status": *status.borrow_and_update(),
             "decks": decks,
             "matches": matches,
@@ -1194,6 +1203,30 @@ async fn set_deck_source(ctx: &ServerCtx, source: deck_link::SourceKind) {
     if !matches!(saved, Ok(Ok(_))) {
         let _ = ctx.commands.send(EngineCommand::Notice(
             "Decks: could not save the source in the settings".into(),
+        ));
+    }
+}
+
+async fn set_prolink_player(ctx: &ServerCtx, player: u8) {
+    if !(1..=6).contains(&player) {
+        let _ = ctx.commands.send(EngineCommand::Notice(format!(
+            "Decks: player number {player} is not possible (1 to 6)"
+        )));
+        return;
+    }
+    deck_link::prolink::set_player(player);
+    log::info!("Decks: Pro DJ Link player number set to {player}");
+    let dir = ctx.data_dir.clone();
+    let saved = tokio::task::spawn_blocking(move || {
+        crate::settings::Settings::update(&dir, |s| -> Result<(), std::io::Error> {
+            s.prolink_player = (player != deck_link::prolink::DEFAULT_PLAYER).then_some(player);
+            Ok(())
+        })
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(_))) {
+        let _ = ctx.commands.send(EngineCommand::Notice(
+            "Decks: could not save the player number in the settings".into(),
         ));
     }
 }
@@ -1598,7 +1631,8 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::DeckShift { .. }
         | ClientMsg::ImportDeckShifts { .. }
         | ClientMsg::ClockResync
-        | ClientMsg::SetDeckSource { .. } => return, // per session, above
+        | ClientMsg::SetDeckSource { .. }
+        | ClientMsg::SetProlinkPlayer { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();
             match ctx.clock.clone() {

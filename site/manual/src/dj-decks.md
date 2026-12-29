@@ -13,7 +13,11 @@ Pick the system in the drop-down at the top of the tab. The choice is saved.
 - **Denon (StageLinQ):** Denon players with Engine OS (for example a Prime GO+), on the same network as this
   computer. The sequencer finds the player by itself and shows *connected* with the player's name.
 - **Pioneer (TCNet):** Pioneer players need a **PRO DJ LINK Bridge** (or ShowKontrol) that sends TCNet on the
-  network. The sequencer joins as a listener called `SEQDECKS`.
+  network. The sequencer joins as a listener called `SEQDECKS`. The Bridge doesn't pass on the waveforms and beat
+  grids, so the sequencer reads them from the USB stick or SD card in the players: while it loads a new track it
+  shows up on Pro DJ Link as **player 6** (`SEQ-DECKS`) for about a minute. It only reads; nothing shows on the
+  players. If one of your players uses number 6, pick a free number under **As player** next to the source (saved). Tracks streamed or played from
+  rekordbox have no waveform this way.
 
 If the status stays at *waiting*, check that the player (or the Bridge) and this computer are on the same network
 and that Windows' firewall lets the sequencer receive on it.
@@ -24,7 +28,7 @@ and that Windows' firewall lets the sequencer receive on it.
 - The **zoom view**: a few seconds either side of the playhead. Thin lines are beats, brighter lines bars (with the
   bar number), a thick yellow line every 16 bars. **Wheel** or **+ / −** zooms.
 - The **overview**: the whole track, the part already played darkened, a frame around what the zoom view shows.
-- **Bass / Mids / Highs** hide or show a band of the waveform (Denon). **Colours** explains every colour; the second
+- **Bass / Mids / Highs** hide or show a band of the waveform (Denon, Pioneer CDJ-3000). **Colours** explains every colour; the second
   drop-down switches to **Club colours**, a dark set for the booth.
 - **bars ◀ ▶** moves the bar lines by one beat when the player counts the downbeat in the wrong place. The
   sequencer remembers it per track. When the decks are the clock, beat 1 moves for everything that follows it.

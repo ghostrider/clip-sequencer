@@ -167,6 +167,10 @@ pub struct Settings {
     /// Decks tab: the DJ system to follow (default off: nothing is sent on the network).
     #[serde(default, skip_serializing_if = "is_off")]
     pub deck_source: deck_link::SourceKind,
+    /// Decks tab, Pioneer: the player number we announce as on Pro DJ Link to read the players' media (1..6;
+    /// `None`: 6). It must be free on the DJ's network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prolink_player: Option<u8>,
     /// Deck clock: the deck that leads (`None`: the dominant one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_deck: Option<u8>,
@@ -265,6 +269,7 @@ mod tests {
             record_quantize: Some(2),
             record_latency_ms: -40,
             deck_source: deck_link::SourceKind::Tcnet,
+            prolink_player: Some(5),
             clock_deck: Some(2),
             clock_shift_ms: ClockShifts {
                 midi: 200,

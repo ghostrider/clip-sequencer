@@ -55,6 +55,9 @@
   let bandsOn = $state<Record<number, boolean[]>>({});
   let notes = $state<Record<number, string>>({});
   let threeBands = $state<Record<number, boolean>>({});
+  /** Title and artist from the track's analysis (e.g. the player's database), for decks whose source sent none. */
+  let analysed = $state<Record<number, { key: string; title: string; artist: string }>>({});
+  const analysedOf = (n: number, s: DeckState | undefined) => (s?.trackKey && analysed[n]?.key === s.trackKey ? analysed[n] : null);
   /** Decks whose zoom view is panned away from the playhead. */
   let panned = $state<Record<number, boolean>>({});
 
@@ -403,6 +406,7 @@
     if (!t.overview || !t.grid) setTimeout(() => still() && loadTrack(D, key), 6000);
     void compare(D.n);
     threeBands[D.n] = (t.overview?.bands.length ?? 3) >= 3;
+    analysed[D.n] = { key, title: t.title, artist: t.artist };
     notes[D.n] = [
       t.overview ? `overview ${t.overview.points} points` + (t.detail ? `, detail ${t.detail.points}` : '') : 'no waveform',
       t.grid ? `beat grid, ${t.bpm.toFixed(2)} BPM analysed` : 'no beat grid',
@@ -678,6 +682,15 @@
       {#each SOURCES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
     </select>
     <span class="status" class:on={view?.status.connected}>{statusText}</span>
+    {#if view?.source === 'tcnet'}
+      <label class="pl-player" title="To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses.">
+        <span>As player</span>
+        <select class="pill-select" aria-label="Pro DJ Link player number" value={view.prolinkPlayer ?? 6}
+          onchange={(e) => app.send({ cmd: 'set_prolink_player', player: Number((e.currentTarget as HTMLSelectElement).value) })}>
+          {#each [1, 2, 3, 4, 5, 6] as p (p)}<option value={p}>{p}</option>{/each}
+        </select>
+      </label>
+    {/if}
     <select class="pill-select" aria-label="Waveform colours" title="Waveform colours (this browser). Club: dark, for the booth."
       value={waveName} onchange={(e) => setWave((e.currentTarget as HTMLSelectElement).value as WaveThemeName)}>
       <option value="bright">Bright colours</option>
@@ -764,8 +777,8 @@
           {/if}
           <span class="state">{!s?.loaded ? '' : s.playing ? '▶' : '❚❚'}</span>
           <div class="names">
-            <div class="title">{s?.loaded ? s.title || '(no title)' : 'no track loaded'}</div>
-            <div class="artist">{s?.loaded ? s.artist : ''}</div>
+            <div class="title">{s?.loaded ? s.title || analysedOf(n, s)?.title || '(no title)' : 'no track loaded'}</div>
+            <div class="artist">{s?.loaded ? s.artist || analysedOf(n, s)?.artist || '' : ''}</div>
           </div>
           <div class="bands" title="Show or hide a band (this deck)" style:visibility={threeBands[n] === false ? 'hidden' : 'visible'}>
             {#each BAND_NAMES as name, b (name)}
@@ -902,6 +915,7 @@
 <style>
   .decks-tab { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
   .decks-head { display: flex; align-items: center; gap: 10px; }
+  .pl-player { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
   .decks-head > :not(.help) { flex: none; }
   .decks-head h2 { margin: 0; font-size: 15px; color: var(--text); font-family: var(--font-head); text-transform: var(--head-case); letter-spacing: var(--label-ls); }
   .status { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--control); color: var(--muted); font-size: 12px; }

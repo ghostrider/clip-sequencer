@@ -427,6 +427,8 @@ pub async fn run(ev: Events, mut requests: mpsc::Receiver<TrackRequest>, stop: C
         });
     }
     let st = Arc::new(Mutex::new(State::default()));
+    // The Bridge withholds beat grids and waveforms; the players' media has them (Pro DJ Link, read-only).
+    let prolink = crate::prolink::ProLink::start(&stop);
     let mut rx = node.packets.subscribe();
     let mut second = tokio::time::interval(Duration::from_secs(1));
     loop {
@@ -439,9 +441,9 @@ pub async fn run(ev: Events, mut requests: mpsc::Receiver<TrackRequest>, stop: C
             },
             r = requests.recv() => {
                 let Some(r) = r else { break };
-                let (node, st) = (node.clone(), st.clone());
+                let (node, st, pl) = (node.clone(), st.clone(), prolink.clone());
                 tokio::spawn(async move {
-                    let t = load_track(&node, &st, &r.key).await;
+                    let t = load_track(&node, &st, &r.key, pl.as_deref()).await;
                     let _ = r.reply.send(t);
                 });
             }
@@ -647,7 +649,12 @@ fn every_second(node: &Node, st: &Mutex<State>, ev: &Events) {
     }
 }
 
-async fn load_track(node: &Node, st: &Mutex<State>, key: &str) -> Option<TrackInfo> {
+async fn load_track(
+    node: &Node,
+    st: &Mutex<State>,
+    key: &str,
+    prolink: Option<&crate::prolink::ProLink>,
+) -> Option<TrackInfo> {
     let d: u8 = key.rsplit(':').nth(1)?.parse().ok()?;
     if !(1..=DECKS).contains(&d) {
         return None;
@@ -663,6 +670,9 @@ async fn load_track(node: &Node, st: &Mutex<State>, key: &str) -> Option<TrackIn
             s.layers[d as usize].total_ms as f64 / 1000.0,
         )
     };
+    if let Some(t) = from_prolink(st, key, d, prolink).await {
+        return Some(t);
+    }
     // One after the other (fewer packets in flight), each tried up to three times. Incomplete data is not
     // used: a waveform with packets missing would be stretched over the whole track.
     let mut got = Vec::new();
@@ -727,6 +737,108 @@ async fn load_track(node: &Node, st: &Mutex<State>, key: &str) -> Option<TrackIn
         bpm,
         overview: wave(&got[1]),
         detail: wave(&got[2]),
+        grid: (markers.len() >= 2).then_some(Grid { markers }),
+    })
+}
+
+/// The track's analysis from the players' media (Pro DJ Link), looked up by the TCNet track ID (and title).
+async fn from_prolink(
+    st: &Mutex<State>,
+    key: &str,
+    d: u8,
+    prolink: Option<&crate::prolink::ProLink>,
+) -> Option<TrackInfo> {
+    let pl = prolink?;
+    // The title and the length tell tracks with the same ID on different media apart: wait a moment for them.
+    let mut known = (0, String::new(), 0.0);
+    for _ in 0..12 {
+        known = {
+            let s = st.lock().unwrap();
+            let ly = &s.layers[d as usize];
+            let meta = ly.meta_for.as_deref() == Some(key);
+            let title = if meta {
+                ly.title.clone()
+            } else {
+                String::new()
+            };
+            (ly.track_id, title, ly.total_ms as f64 / 1000.0)
+        };
+        if !known.1.is_empty() && known.2 > 0.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let (id, title, length_s) = known;
+    if title.is_empty() && length_s <= 0.0 {
+        log::info!("TCNet: deck {d}: no title or length yet; track {id} is matched by its ID only");
+    }
+    let f = tokio::time::timeout(Duration::from_secs(40), pl.track(d, id, &title, length_s))
+        .await
+        .ok()??;
+    let a = f.analysis;
+    if a.overview.is_none() && a.beats.is_empty() {
+        log::info!(
+            "TCNet: deck {d}: {} has no analysis on {}",
+            f.track.title,
+            f.from
+        );
+        return None;
+    }
+    let beats: Vec<GridBeat> = a
+        .beats
+        .iter()
+        .enumerate()
+        .map(|(i, b)| GridBeat {
+            beat: (i + 1).min(u16::MAX as usize) as u16,
+            downbeat: b.in_bar == 1,
+            ms: b.ms,
+        })
+        .collect();
+    let markers = grid_markers(&beats);
+    log::info!(
+        "TCNet: deck {d}: {} from {} via Pro DJ Link: {} beats, {} waveform",
+        f.track.title,
+        f.from,
+        markers.len(),
+        match &a.overview {
+            Some(o) if o.bands.len() == 3 => "3-band",
+            Some(_) => "blue",
+            None => "no",
+        }
+    );
+    let s = st.lock().unwrap();
+    if s.track_key(d).as_deref() != Some(key) {
+        return None; // another track was loaded meanwhile
+    }
+    let ly = &s.layers[d as usize];
+    let length_s = match ly.total_ms {
+        0 => f.track.duration as f64,
+        ms => ms as f64 / 1000.0,
+    };
+    let bpm = match (markers.first(), markers.last()) {
+        (Some(a), Some(b)) if b.seconds > a.seconds => {
+            60.0 * (b.beat - a.beat) as f64 / (b.seconds - a.seconds)
+        }
+        _ => ly.bpm * 32768.0 / ly.speed.max(1) as f64,
+    };
+    let meta = ly.meta_for.as_deref() == Some(key);
+    Some(TrackInfo {
+        key: key.to_owned(),
+        // The Bridge sends no title for some layers: then the database's.
+        title: if meta && !ly.title.is_empty() {
+            ly.title.clone()
+        } else {
+            f.track.title.clone()
+        },
+        artist: if meta {
+            ly.artist.clone()
+        } else {
+            String::new()
+        },
+        length_s,
+        bpm,
+        overview: a.overview,
+        detail: a.detail,
         grid: (markers.len() >= 2).then_some(Grid { markers }),
     })
 }

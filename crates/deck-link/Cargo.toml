@@ -23,6 +23,7 @@ flate2 = "1"
 socket2 = "0.6"
 # Subnet broadcast addresses of the local interfaces.
 if-addrs = "0.16"
+netdev = "0.48.1"
 
 [dev-dependencies]
 env_logger.workspace = true

@@ -362,6 +362,11 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     );
     // Decks tab: the source chosen last time (off by default). Its file copies go to the temp folder.
     let decks = deck_link::DeckHub::new(std::env::temp_dir().join("clip-sequencer-decks"));
+    deck_link::prolink::set_player(
+        settings
+            .prolink_player
+            .unwrap_or(deck_link::prolink::DEFAULT_PLAYER),
+    );
     decks.set_source(settings.deck_source);
     let library = crate::library::Library::open(&data_dir);
     let deck_shifts = crate::deck_clock::DeckShifts::open(&data_dir);

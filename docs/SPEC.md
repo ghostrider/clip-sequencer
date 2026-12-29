@@ -1082,7 +1082,13 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
   to a temp folder and is deleted when the source stops).
 - **Pioneer (TCNet):** a PRO DJ LINK Bridge (or ShowKontrol) sending TCNet on the network. The app joins as a
   listener node named `SEQDECKS` (ports 60000..60002; `TCNET_PORT_BASE` moves them) and asks the master for
-  metadata, beat grid and waveforms per layer.
+  metadata, beat grid and waveforms per layer. The PRO DJ LINK Bridge never answers the beat grid and waveform
+  requests (it wants an authentication that is not public), so the app reads them from the players' media over
+  **Pro DJ Link**, read-only: while it fetches a track it announces itself as player 6 (keep-alives on port 50000; "As player" next to the source picks 1..6, saved as
+  `prolink_player`),
+  reads `export.pdb` and the track's ANLZ files from the players' file servers and finds the track by its TCNet track
+  ID and title (3-band waveforms on CDJ-3000s, else the blue ones). Details: `docs/prodjlink-notes.md` (added
+  2026-12-29).
 - Changing the source stops the old one (it says goodbye on the network) and clears the decks. The app says
   goodbye at shutdown too.
 

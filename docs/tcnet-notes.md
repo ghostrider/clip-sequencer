@@ -99,7 +99,9 @@ forward, 10 fast reverse, 11 hold.
 5. **Authentication**: node option 1 means "authentication for extended communication needed"; the procedure is
    not in the public spec ("full documentation upon request", dev@eiglive.com). If the Bridge sets it, data
    requests may be refused; the adapter logs a warning and the error codes it gets back. Time packets are
-   broadcast and need nothing.
+   broadcast and need nothing. **Checked 2026-12-29 (Bridge 1.1.67, options 7):** metadata (4) and metrics (2) are
+   answered, beat grid (8) and both waveforms (16, 32) never, not even with an error. The app reads them over
+   Pro DJ Link instead (`docs/prodjlink-notes.md`).
 6. **Big waveform resolution**: not stated; derived as track length / number of bars.
 7. Whether the Bridge answers requests from nodes it has not seen for long, and whether it sends metrics and
    metadata on its own.
