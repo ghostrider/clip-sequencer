@@ -177,6 +177,11 @@ Connect the DJ system in the **Decks** tab, then press **Use as clock** on a dec
 over on the first beat of a bar. Running sequences stay on the beat; sequences with a bar start line up with the
 track's bars. If beat 1 is in the wrong place, move it with **bars ◀ ▶**; the clock follows on the next bar.
 
+If the DJ network **hangs** (no more news from the decks, as when the PRO DJ LINK Bridge stalls), the clock doesn't
+stop: it runs on at the last tempo, and the status bar shows **LINK LOST, running on** in red. When the news is back,
+it joins the deck again on its next bar. If the deck is stopped meanwhile, the clock stops as soon as the player
+says so.
+
 ## Sending the clock on
 
 **Preferences → Clock outputs** sends the clock to other programs and devices, as many as you like at the same time:

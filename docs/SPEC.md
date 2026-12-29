@@ -1310,6 +1310,10 @@ Decks tab show and switch the same setting. The clock drives the sequencer and a
   deck, a seek, a moved bar line. Until then the clock runs on as it was. After a jump by whole beats (loops, beat
   jumps) the deck must run on for more than 4 beats, so loops of up to a bar don't disturb the clock.
 - **Nothing plays** for 0.5 s: the clock stops, running sequences freeze.
+- **No news** from the leading deck (1.5 s without a position, but no stop either: the network or the Bridge hangs,
+  added 2026-12-29): the clock **runs on** at its last tempo and beat (`clock_out.state.lost`; chip
+  `DECK n <bpm> BPM · LINK LOST, running on`, the Decks tab's status in red, a warning in the log). News again: it
+  rejoins the deck on its next bar start, as on any change. A stop reported by the device ends it as usual.
 - **Running sequences** stay on the beat (up to half a beat is held back or sent ahead) but keep their own bar count;
   the bar phase for quantized starts (§3.2) follows the track: bar 1 of 16 is where the Decks tab shows it.
 - **Bar shift** (bars ◀ ▶): from the library entry's offset, else `<data-dir>/deck-shifts.json` by track key (until

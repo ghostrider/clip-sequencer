@@ -545,6 +545,8 @@ export interface ClockOutView {
     outputs: { port: string; open: boolean; is_input: boolean }[];
     /** Other Ableton Link peers; null: Link is not the source. */
     link_peers: number | null;
+    /** The decks' news stopped (hung network): the clock runs on at the last tempo. */
+    lost: boolean;
   };
   settings: { deck: number | null; shift_ms: Record<ClockSource, number>; outputs: ClockOutputs };
 }

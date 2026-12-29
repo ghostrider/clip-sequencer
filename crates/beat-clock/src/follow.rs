@@ -148,6 +148,8 @@ struct Out {
     next_tick: i64,
     /// Since when no deck leads.
     idle: Option<Instant>,
+    /// Its deck went silent on the network (no stop came): the clock runs on as it was.
+    lost: bool,
 }
 
 #[derive(Default)]
@@ -159,12 +161,23 @@ pub struct Follower {
     chosen: Option<(u8, Why)>,
     out: Option<Out>,
     epochs: u64,
+    /// Run on when the leading deck goes silent on the network (instead of stopping).
+    coast: bool,
 }
 
 impl Follower {
     /// Lead with this deck, or choose by itself (None).
     pub fn set_manual(&mut self, deck: Option<u8>) {
         self.manual = deck;
+    }
+    /// Run on at the last tempo when the leading deck's news stops (a hung network), until it comes back or is
+    /// reported stopped. Off: the clock stops then, as when nothing plays.
+    pub fn set_coast(&mut self, on: bool) {
+        self.coast = on;
+    }
+    /// The clock runs on without news from its deck (see [`Follower::set_coast`]).
+    pub fn lost(&self) -> bool {
+        self.out.as_ref().is_some_and(|o| o.lost)
     }
     /// The deck the device calls its tempo master, if it says so.
     pub fn set_master(&mut self, deck: Option<u8>) {
@@ -179,6 +192,10 @@ impl Follower {
     pub fn observe(&mut self, deck: u8, o: Option<Observation>) {
         let Some(o) = o.filter(|o| o.beat.is_finite() && (20.0..=999.0).contains(&o.bpm)) else {
             self.tracks.remove(&deck);
+            // Reported stopped: no more running on.
+            if let Some(out) = self.out.as_mut().filter(|out| out.deck == deck) {
+                out.lost = false;
+            }
             return;
         };
         let bps = o.bpm / 60.0;
@@ -285,8 +302,18 @@ impl Follower {
     /// Everything due up to `now`, sent `shift` seconds ahead of the music (negative: after it).
     pub fn advance(&mut self, now: Instant, shift: f64, events: &mut Vec<Event>) {
         let music = moved(now, shift);
-        self.tracks
-            .retain(|_, t| now.saturating_duration_since(t.line.at) < STALE);
+        let out_deck = self.out.as_ref().map(|o| o.deck);
+        let mut gone = false;
+        self.tracks.retain(|d, t| {
+            let keep = now.saturating_duration_since(t.line.at) < STALE;
+            gone |= !keep && Some(*d) == out_deck;
+            keep
+        });
+        if gone && self.coast {
+            if let Some(o) = &mut self.out {
+                o.lost = true;
+            }
+        }
         self.chosen = self.choose();
 
         // A bar start of each deck since the last call.
@@ -312,6 +339,7 @@ impl Follower {
             }
             o.idle = match lead {
                 Some(_) => None,
+                None if o.lost => None,
                 None => o.idle.or(Some(now)),
             };
             if o.idle
@@ -348,6 +376,7 @@ impl Follower {
                     line,
                     next_tick: beat * PPQN,
                     idle: None,
+                    lost: false,
                 });
             }
         }
@@ -613,5 +642,46 @@ mod tests {
         s.decks.clear(); // no more positions, no stop either
         let ev = s.run(3_000);
         assert_eq!(ev.last(), Some(&Event::Halt));
+        assert!(!s.f.lost());
+    }
+
+    #[test]
+    fn coasting_runs_on_when_the_network_hangs_and_rejoins_on_a_bar() {
+        let mut s = Sim::new();
+        s.f.set_coast(true);
+        s.put(1, 0.0, 120.0);
+        s.run(3_000); // beat 6
+        let kept = s.decks.remove(&1).unwrap(); // the network hangs: no news, no stop
+        let ev = s.run(10_000);
+        assert!(!ev.contains(&Event::Halt), "runs on");
+        assert!(s.f.lost());
+        let n = tick_numbers(&ev);
+        assert!(n.windows(2).all(|w| w[1] == w[0] + 1));
+        assert!(
+            (n.len() as i64 - 20 * PPQN).abs() <= 2,
+            "the last tempo: {}",
+            n.len()
+        );
+        // News again (the deck played on in the meantime): back on it at its next bar start.
+        s.decks.insert(1, kept);
+        let ev = s.run(3_000);
+        assert_eq!(locks(&ev).len(), 1, "{:?}", locks(&ev));
+        assert!(!s.f.lost());
+        assert!((s.f.line().unwrap().beat_at(s.now()) - s.beat(1)).abs() < 0.05);
+    }
+
+    #[test]
+    fn coasting_stops_when_the_deck_is_reported_stopped() {
+        let mut s = Sim::new();
+        s.f.set_coast(true);
+        s.put(1, 0.0, 120.0);
+        s.run(3_000);
+        s.decks.clear();
+        s.run(3_000);
+        assert!(s.f.lost());
+        s.f.observe(1, None); // the device says: stopped
+        let ev = s.run(1_000);
+        assert_eq!(ev.last(), Some(&Event::Halt));
+        assert!(!s.f.lost());
     }
 }

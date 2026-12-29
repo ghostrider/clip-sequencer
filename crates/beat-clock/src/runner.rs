@@ -73,6 +73,8 @@ pub struct View {
     pub outputs: Vec<OutputView>,
     /// Other Link peers (None: Link is not the source).
     pub link_peers: Option<usize>,
+    /// The decks' news stopped (a hung network): the clock runs on at the last tempo.
+    pub lost: bool,
 }
 
 struct Shared {
@@ -190,6 +192,7 @@ struct Runner {
     link: Option<LinkIn>,
     link_checked: Instant,
     link_peers: Option<usize>,
+    lost: bool,
 }
 
 /// The Link session is read this often.
@@ -224,6 +227,7 @@ impl Runner {
             link: None,
             link_checked: Instant::now(),
             link_peers: None,
+            lost: false,
         }
     }
 
@@ -263,7 +267,17 @@ impl Runner {
             let (line, leader, locked) = {
                 let mut f = s.follower.lock().unwrap();
                 f.set_manual(self.cfg.deck.filter(|_| self.cfg.source == Source::Decks));
+                f.set_coast(self.cfg.source == Source::Decks);
                 f.advance(Instant::now(), self.shift, &mut events);
+                let lost = f.lost();
+                if lost != self.lost {
+                    self.lost = lost;
+                    if lost {
+                        log::warn!("clock: no news from the decks: running on at the last tempo until they come back");
+                    } else {
+                        log::info!("clock: the decks' news is back");
+                    }
+                }
                 (f.line(), f.leader(), f.locked())
             };
             self.send(&events, press_resync);
@@ -482,6 +496,7 @@ impl Runner {
                 })
                 .collect(),
             link_peers: self.link_peers,
+            lost: self.lost,
         };
         s.view.send_if_modified(|old| {
             let changed = *old != v;

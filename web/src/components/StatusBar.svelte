@@ -4,7 +4,7 @@
 
   let rt = $derived(app.runtime);
   // Connection indicators (SPEC §9.5): the clock (click opens Preferences → Clock), REST, WS, OSC.
-  let clockOk = $derived(!!rt?.clock.connected && !!rt?.clock.running);
+  let clockOk = $derived(!!rt?.clock.connected && !!rt?.clock.running && !app.clockOut?.state.lost);
   let clockText = $derived.by(() => {
     if (!rt) return 'CLOCK';
     const c = rt.clock;
@@ -25,6 +25,7 @@
     if (c.source === 'decks') {
       const deck = app.clockOut?.state.deck;
       if (app.deckLink?.source === 'off') return 'DECKS · off';
+      if (app.clockOut?.state.lost && c.running) return `DECK ${deck ?? ''} ${c.bpm?.toFixed(1) ?? '—'} BPM · LINK LOST, running on`;
       if (!app.deckLink?.status.connected) return 'DECKS · not connected';
       if (!c.running || deck == null) return 'DECKS · no deck plays';
       return `DECK ${deck} ${c.bpm?.toFixed(1) ?? '—'} BPM`;
@@ -35,7 +36,9 @@
     return `CLOCK ${c.bpm?.toFixed(1) ?? '—'} BPM · locked${c.bar_synced ? '' : ' · bar phase not synced'}`;
   });
   let clockTitle = $derived(
-    rt?.clock.source === 'link'
+    app.clockOut?.state.lost
+      ? 'No news from the DJ decks (the network or the Bridge hangs): the clock runs on at the last tempo and joins the deck again on its next bar once the news is back'
+      : rt?.clock.source === 'link'
       ? "Following the Ableton Link session (bar 1 = its 16-beat start) · click to change (Ctrl+,)"
       : rt?.clock.source === 'decks'
       ? "Following the DJ decks (Decks tab) · click to change (Ctrl+,)"

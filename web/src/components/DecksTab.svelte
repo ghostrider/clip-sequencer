@@ -669,7 +669,8 @@
   });
 
   const statusText = $derived(
-    !view ? 'starting…' : view.status.connected ? `connected: ${view.status.device ?? ''}` : view.status.message,
+    (deckClock && app.clockOut?.state.lost ? 'LINK LOST: clock runs on at the last tempo · ' : '') +
+      (!view ? 'starting…' : view.status.connected ? `connected: ${view.status.device ?? ''}` : view.status.message),
   );
   const BAND_NAMES = ['Bass', 'Mids', 'Highs'];
 </script>
@@ -681,7 +682,6 @@
       value={view?.source ?? 'off'} onchange={(e) => setSource((e.currentTarget as HTMLSelectElement).value as DeckSource)}>
       {#each SOURCES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
     </select>
-    <span class="status" class:on={view?.status.connected}>{statusText}</span>
     {#if view?.source === 'tcnet'}
       <label class="pl-player" title="To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses.">
         <span>As player</span>
@@ -691,6 +691,7 @@
         </select>
       </label>
     {/if}
+    <span class="status" class:on={view?.status.connected} class:lost={deckClock && app.clockOut?.state.lost}>{statusText}</span>
     <select class="pill-select" aria-label="Waveform colours" title="Waveform colours (this browser). Club: dark, for the booth."
       value={waveName} onchange={(e) => setWave((e.currentTarget as HTMLSelectElement).value as WaveThemeName)}>
       <option value="bright">Bright colours</option>
@@ -920,6 +921,7 @@
   .decks-head h2 { margin: 0; font-size: 15px; color: var(--text); font-family: var(--font-head); text-transform: var(--head-case); letter-spacing: var(--label-ls); }
   .status { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--control); color: var(--muted); font-size: 12px; }
   .status.on { background: var(--ok-bg); color: var(--ok-text); }
+  .status.lost { background: var(--err-bg); color: var(--err-text); border: 1px solid var(--err-line); }
   .help { flex: 0 1 auto; min-width: 200px; max-width: 640px; margin-left: auto; padding: 3px 8px; border: 1px solid var(--line-soft);
     border-radius: var(--radius-sm); background: var(--surface); color: var(--faint); font-size: 11px; line-height: 1.35; }
   .btn { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: var(--radius-pill); cursor: pointer; background: var(--control); color: var(--text-2); border: 1px solid var(--line-strong); }
