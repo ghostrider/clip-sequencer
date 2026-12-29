@@ -1296,7 +1296,7 @@ cut off our audio the shift comes out as −3.30 s and the beat offset unchanged
 
 ## 18. One clock for everything: decks, shift, outputs (M34, decided 2026-12-27)
 
-The app has **one clock source** (`clock_source`: `midi`, `resolume` or `decks`); Preferences, the clock chip and the
+The app has **one clock source** (`clock_source`: `midi`, `resolume`, `decks` or `link`); Preferences, the clock chip and the
 Decks tab show and switch the same setting. The clock drives the sequencer and any number of outputs at once. Crate
 `beat-clock` (one thread; `follow` and `stream` are pure).
 
@@ -1314,6 +1314,13 @@ Decks tab show and switch the same setting. The clock drives the sequencer and a
   the bar phase for quantized starts (§3.2) follows the track: bar 1 of 16 is where the Decks tab shows it.
 - **Bar shift** (bars ◀ ▶): from the library entry's offset, else `<data-dir>/deck-shifts.json` by track key (until
   0.6.0 in the browser; taken over on the first visit). It moves beat 1 for every consumer, on the next bar start.
+
+**Ableton Link as the source** (`link`, added 2026-12-29, `beat-clock::link_in`, crate `ablink`): the app joins the
+session as a peer and only reads it. Every 5 ms it observes the session's beat at quantum 16 (beat 0 of 16 = bar 1
+beat 1) and tempo, as the one "deck" (like the MIDI clock, taken exactly). It runs while there is another peer, and,
+once a peer used start/stop sync, while the session plays; otherwise it stops after 0.5 s like the decks. Leaving the
+source leaves the session. `clock_out.state.link_peers` counts the other peers (null: Link is not the source); the
+clock chip shows `LINK <bpm> · <n> peers`. Link stays out as an output (below).
 
 **Shift per source** (`clock_shift_ms`, −4000..4000 ms, positive = earlier): for late projectors, like the MIDI Clock
 Shifter, whose model predicts the incoming MIDI clock (24 ticks fit, then a PLL). A MIDI Start applies on the next

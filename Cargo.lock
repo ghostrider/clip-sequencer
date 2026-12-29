@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "ablink"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f02b37398043bf65e355cb6943dd0c227d2235517ba1f7830cf78495ca708062"
+dependencies = [
+ "if-addrs 0.15.0",
+ "socket2",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -372,6 +382,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "beat-clock"
 version = "0.6.1-dev"
 dependencies = [
+ "ablink",
  "clock-in",
  "log",
  "midir",

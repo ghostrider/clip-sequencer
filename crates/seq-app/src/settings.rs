@@ -84,6 +84,8 @@ pub enum ClockSourceKind {
     Resolume,
     /// The beat of what the DJ's decks play (SPEC §18).
     Decks,
+    /// The Ableton Link session's tempo and 16-beat phase (SPEC §18).
+    Link,
 }
 
 impl ClockSourceKind {
@@ -99,6 +101,7 @@ pub struct ClockShifts {
     pub midi: i32,
     pub resolume: i32,
     pub decks: i32,
+    pub link: i32,
 }
 
 impl ClockShifts {
@@ -107,6 +110,7 @@ impl ClockShifts {
             ClockSourceKind::Midi => self.midi,
             ClockSourceKind::Resolume => self.resolume,
             ClockSourceKind::Decks => self.decks,
+            ClockSourceKind::Link => self.link,
         }
     }
     pub fn set(&mut self, source: ClockSourceKind, ms: i32) {
@@ -115,6 +119,7 @@ impl ClockShifts {
             ClockSourceKind::Midi => &mut self.midi,
             ClockSourceKind::Resolume => &mut self.resolume,
             ClockSourceKind::Decks => &mut self.decks,
+            ClockSourceKind::Link => &mut self.link,
         } = ms;
     }
 }

@@ -28,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
   the end of the lane (one undo step). Del removes the selected steps.
 - **Move lanes by dragging** their head up or down.
+- **Ableton Link as a clock source**: the sequencer joins the Link session and follows its tempo; bar 1, 5, 9 start
+  where the session's 16-beat cycle starts. It never changes the session. The MIDI clock outputs and Resync work
+  as with the other sources.
 - **Smoother waveforms** in the Decks tab: no more flicker while the track scrolls (each pixel shows the peak of what
   it covers, the picture moves by whole pixels, soft edges).
 - **Pioneer waveforms and beat grids** in the Decks tab: the PRO DJ LINK Bridge doesn't pass them on, so the app

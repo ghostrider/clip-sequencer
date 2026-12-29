@@ -274,7 +274,7 @@ export interface RunView {
 }
 
 /** Where the clock comes from (SPEC §3, §3.1). */
-export type ClockSource = 'midi' | 'resolume' | 'decks';
+export type ClockSource = 'midi' | 'resolume' | 'decks' | 'link';
 
 export interface ClockView {
   source: ClockSource;
@@ -543,6 +543,8 @@ export interface ClockOutView {
     bpm: number | null;
     beat: number | null;
     outputs: { port: string; open: boolean; is_input: boolean }[];
+    /** Other Ableton Link peers; null: Link is not the source. */
+    link_peers: number | null;
   };
   settings: { deck: number | null; shift_ms: Record<ClockSource, number>; outputs: ClockOutputs };
 }

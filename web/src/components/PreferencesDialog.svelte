@@ -92,6 +92,7 @@
   const SHIFTS: { id: ClockSource; label: string; note: string }[] = [
     { id: 'midi', label: 'MIDI clock', note: '' },
     { id: 'decks', label: 'DJ decks', note: '' },
+    { id: 'link', label: 'Ableton Link', note: '' },
     { id: 'resolume', label: 'Resolume tempo', note: "only the MIDI outputs; the sequencer stays on Resolume's beat" },
   ];
 </script>
@@ -133,7 +134,20 @@
             <input type="radio" name="clock-source" value="decks" bind:group={source} />
             <span>DJ decks <span class="meta">· the beat and the bars of the deck that leads (Denon StageLinQ, Pioneer TCNet)</span></span>
           </label>
+          <label class="prefs-port">
+            <input type="radio" name="clock-source" value="link" bind:group={source} />
+            <span>Ableton Link <span class="meta">· joins the Link session on the network: its tempo, and its 16 beats as 4 bars</span></span>
+          </label>
         </div>
+        {#if source === 'link'}
+          <p class="meta">
+            Beat 1 of bar 1 is where the Link session's 16-beat cycle starts (quantum 16), so the app counts bars the
+            way a peer leading with quantum 16 does. With fewer beats per cycle in the leading app the bar count may be
+            off by a multiple of that. The clock runs while another peer is there; if a peer uses start/stop sync, only
+            while the session plays. The app never changes the session.
+            {#if current?.source === 'link'}Now: {app.clockOut?.state.link_peers ?? 0} other peer(s){#if app.clockOut?.state.bpm}, <span class="mono">{app.clockOut.state.bpm.toFixed(1)} BPM</span>{/if}{/if}
+          </p>
+        {/if}
         {#if source === 'decks'}
           <p class="meta">
             Connect the DJ system and choose the deck in the <strong>Decks</strong> tab. Auto takes the tempo master, else

@@ -1050,6 +1050,7 @@ async fn clock_command(ctx: &ServerCtx, cmd: ClientMsg) {
                     beat_clock::Source::Midi => s.clock_shift_ms.midi,
                     beat_clock::Source::Resolume => s.clock_shift_ms.resolume,
                     beat_clock::Source::Decks => s.clock_shift_ms.decks,
+                    beat_clock::Source::Link => s.clock_shift_ms.link,
                 };
                 c.midi_out = s.clock_out.midi.clone();
                 c.resync = s.clock_out.resync;

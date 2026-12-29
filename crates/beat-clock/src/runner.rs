@@ -12,6 +12,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::watch;
 
 use crate::follow::moved;
+use crate::link_in::LinkIn;
 use crate::midi_in::MidiIn;
 use crate::midi_out::MidiPort;
 use crate::stream::{Midi, Resync, Ticks};
@@ -28,6 +29,8 @@ pub enum Source {
     /// Ticks at Resolume's tempo (SPEC §3.1). Nothing goes back to Resolume: no Resync.
     Resolume,
     Decks,
+    /// Joins the Ableton Link session and follows its tempo and 16-beat phase (beat 1 = the session's phase 0).
+    Link,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -68,6 +71,8 @@ pub struct View {
     /// Beat in the 16-beat phrase as it goes out, 1..16.
     pub beat: Option<u8>,
     pub outputs: Vec<OutputView>,
+    /// Other Link peers (None: Link is not the source).
+    pub link_peers: Option<usize>,
 }
 
 struct Shared {
@@ -181,7 +186,14 @@ struct Runner {
     direct: bool,
     /// The Resync button was pressed: Resolume's Resync on the next phrase start.
     button: bool,
+    /// The Link session, while it is the source.
+    link: Option<LinkIn>,
+    link_checked: Instant,
+    link_peers: Option<usize>,
 }
+
+/// The Link session is read this often.
+const LINK_EVERY: Duration = Duration::from_millis(5);
 
 /// The next value of a shift gliding from `now` to `goal` after `dt` seconds: quicker over long distances, never so
 /// fast that the clock would run backwards.
@@ -209,6 +221,9 @@ impl Runner {
             last: Instant::now(),
             direct: true,
             button: false,
+            link: None,
+            link_checked: Instant::now(),
+            link_peers: None,
         }
     }
 
@@ -228,13 +243,14 @@ impl Runner {
             let direct = match self.cfg.source {
                 Source::Resolume => true,
                 Source::Midi => self.shift == 0.0,
-                Source::Decks => false,
+                Source::Decks | Source::Link => false,
             };
             if direct != self.direct {
                 self.direct = direct;
                 self.ticks.switched();
             }
             self.receive(s);
+            self.follow_link(s, now);
             for at in std::mem::take(&mut *s.resolume_resyncs.lock().unwrap()) {
                 self.resync.reported(at);
             }
@@ -253,7 +269,9 @@ impl Runner {
             self.send(&events, press_resync);
             self.publish(s, line, leader, locked);
             // `thread::sleep` uses a high-resolution timer on Windows (SPEC §3.1). Slower while no deck plays.
-            let idle = self.cfg.source == Source::Decks && line.is_none() && leader.is_none();
+            let idle = matches!(self.cfg.source, Source::Decks | Source::Link)
+                && line.is_none()
+                && leader.is_none();
             std::thread::sleep(Duration::from_millis(if idle { 10 } else { 1 }));
         }
         for p in &mut self.ports {
@@ -267,6 +285,10 @@ impl Runner {
             self.midi_in.reset();
             self.ticks.switched();
             self.shift = f64::from(new.shift_ms) / 1000.0;
+            if new.source != Source::Link {
+                self.link = None; // leaves the session
+                self.link_peers = None;
+            }
         }
         if new.resync && (!self.cfg.resync || new.source != self.cfg.source) {
             self.resync.restart();
@@ -314,10 +336,28 @@ impl Runner {
         self.cfg = new;
     }
 
+    /// Link as the source: its beat goes to the follower as the one "deck" there is.
+    fn follow_link(&mut self, s: &Shared, now: Instant) {
+        if self.cfg.source != Source::Link
+            || now.saturating_duration_since(self.link_checked) < LINK_EVERY
+        {
+            return;
+        }
+        self.link_checked = now;
+        let link = self.link.get_or_insert_with(LinkIn::new);
+        let o = link.observe();
+        let peers = link.peers();
+        if self.link_peers != Some(peers) {
+            log::info!("clock: {peers} other Link peer(s)");
+            self.link_peers = Some(peers);
+        }
+        s.follower.lock().unwrap().observe(MIDI, o);
+    }
+
     /// The incoming clock: to the model, and on to the sequencer while it is taken directly.
     fn receive(&mut self, s: &Shared) {
         while let Ok(e) = self.input.try_recv() {
-            if self.cfg.source == Source::Decks {
+            if matches!(self.cfg.source, Source::Decks | Source::Link) {
                 continue;
             }
             let mut pass = self.direct;
@@ -356,7 +396,9 @@ impl Runner {
                 let _ = self.sequencer.send(e);
             }
         }
-        if self.cfg.source != Source::Decks && self.midi_in.stopped(Instant::now()) {
+        if matches!(self.cfg.source, Source::Midi | Source::Resolume)
+            && self.midi_in.stopped(Instant::now())
+        {
             s.follower.lock().unwrap().observe(MIDI, None);
         }
     }
@@ -365,8 +407,9 @@ impl Runner {
         for p in &mut self.ports {
             p.check();
         }
-        self.ticks
-            .set_synced(self.cfg.source == Source::Decks || self.midi_in.started());
+        self.ticks.set_synced(
+            matches!(self.cfg.source, Source::Decks | Source::Link) || self.midi_in.started(),
+        );
         for e in events {
             if let Event::Tick { n, .. } = e {
                 if self.button && n.rem_euclid(PHRASE * PPQN) == 0 {
@@ -438,6 +481,7 @@ impl Runner {
                     is_input: p.port.is_none(),
                 })
                 .collect(),
+            link_peers: self.link_peers,
         };
         s.view.send_if_modified(|old| {
             let changed = *old != v;

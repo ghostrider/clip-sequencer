@@ -1,4 +1,4 @@
-//! The app's one clock (SPEC §18): from a MIDI clock, Resolume's tempo or the DJ decks, optionally shifted in time,
+//! The app's one clock (SPEC §18): from a MIDI clock, Ableton Link, Resolume's tempo or the DJ decks, optionally shifted in time,
 //! to the sequencer and any number of MIDI outputs at once.
 //!
 //! - [`midi_in`] predicts an incoming MIDI clock (from the MIDI Clock Shifter), so it can be sent ahead.
@@ -10,6 +10,7 @@
 //! Beats are bar beats: 0 is the first beat of a bar, bars have 4 beats, a phrase 16 (Resolume's beat display).
 
 mod follow;
+mod link_in;
 pub mod midi_in;
 mod midi_out;
 mod runner;

@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The app's one clock: from MIDI clock, Resolume's tempo or the DJ decks, shifted, to the sequencer, Ableton Link and MIDI outputs"
+description = "The app's one clock: from MIDI clock, Ableton Link, Resolume's tempo or the DJ decks, shifted, to the sequencer and MIDI outputs"
 
 [dependencies]
 clock-in = { path = "../clock-in" }
@@ -15,3 +15,4 @@ serde = { workspace = true }
 tokio.workspace = true
 midir = "0.11"
 # Ableton Link in pure Rust, MIT (Ableton's own library and its bindings are GPL; this project is MIT).
+ablink = "0.1"

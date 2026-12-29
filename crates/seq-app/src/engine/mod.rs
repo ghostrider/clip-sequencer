@@ -1291,6 +1291,10 @@ impl Engine {
                                 .to_owned()
                         }
                         ClockSourceKind::Decks => "clock: following the DJ decks".to_owned(),
+                        ClockSourceKind::Link => {
+                            "clock: following Ableton Link (beat 1 = the session's 16-beat start)"
+                                .to_owned()
+                        }
                         ClockSourceKind::Midi => match &self.clock_port {
                             Some(p) => format!("clock: MIDI clock on \"{p}\""),
                             None => "clock: MIDI clock, no port selected".to_owned(),
@@ -2046,6 +2050,9 @@ impl Engine {
                 _ if self.clock_source == ClockSourceKind::Decks => {
                     "no deck plays: sequences frozen"
                 }
+                _ if self.clock_source == ClockSourceKind::Link => {
+                    "no Link peer plays: sequences frozen"
+                }
                 _ => "no clock: sequences frozen",
             });
         }
@@ -2345,7 +2352,11 @@ impl Engine {
                     source: self.clock_source,
                     port: self.clock_port.clone(),
                     // The deck connection is in the `decks` message.
-                    connected: self.clock_connected || self.clock_source == ClockSourceKind::Decks,
+                    connected: self.clock_connected
+                        || matches!(
+                            self.clock_source,
+                            ClockSourceKind::Decks | ClockSourceKind::Link
+                        ),
                     running: self.clock_running,
                     bpm: self.clock_running.then(|| self.tempo.bpm()).flatten(),
                     transport: None,

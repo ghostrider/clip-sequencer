@@ -165,6 +165,9 @@ pub async fn run(
             (ClockSourceKind::Decks, _) => app::ClockSource::Decks {
                 midi_port: midi_port.clone(),
             },
+            (ClockSourceKind::Link, _) => app::ClockSource::Link {
+                midi_port: midi_port.clone(),
+            },
             (ClockSourceKind::Midi, Some(p)) => app::ClockSource::Midi(p.clone()),
             (ClockSourceKind::Midi, None) => app::ClockSource::None,
         },
@@ -182,6 +185,9 @@ pub async fn run(
     match &midi_port {
         _ if clock_source == ClockSourceKind::Decks => {
             report(&progress, 3, "Clock: following the DJ decks", false)
+        }
+        _ if clock_source == ClockSourceKind::Link => {
+            report(&progress, 3, "Clock: following Ableton Link", false)
         }
         _ if clock_source == ClockSourceKind::Resolume => report(
             &progress,

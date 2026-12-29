@@ -570,6 +570,12 @@ Decks tab first.
       status, untagged, missing.
 - [x] Tag manager: rename (merges), delete. Status draft / done, rating, notes.
 
+## M40 — Ableton Link as a clock source (requested by Uli 2026-12-29, SPEC §18)
+- [x] `beat-clock`: source `Link` (join the session, read only; quantum 16 → bar 1, 5, 9; runs with peers, honours
+      start/stop sync once a peer uses it); peers in the clock view.
+- [x] Settings `clock_source: "link"`, its own shift, `--clock link`; Preferences, clock chip, manual.
+- [ ] Checked live with a Link peer (Live, Traktor, djay or Resolume).
+
 ## M39 — Pioneer beat grids and waveforms over Pro DJ Link (requested by Uli 2026-12-29, SPEC §18, notes `docs/prodjlink-notes.md`)  ✓ built 2026-12-29
 - [x] Probe: the Bridge withholds TCNet data 8/16/32; the players' dbserver is closed; their file server answers
       once we announce ourselves (checked live, nothing shown on the players).

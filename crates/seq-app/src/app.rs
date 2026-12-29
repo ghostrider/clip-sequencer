@@ -27,6 +27,10 @@ pub enum ClockSource {
     Decks {
         midi_port: Option<String>,
     },
+    /// The Ableton Link session (SPEC §18). `midi_port` as above.
+    Link {
+        midi_port: Option<String>,
+    },
     /// Events from elsewhere (tests, simulations).
     Channel(mpsc::UnboundedReceiver<ClockEvent>),
     None,
@@ -67,6 +71,7 @@ fn beat_source(source: ClockSourceKind) -> beat_clock::Source {
         ClockSourceKind::Midi => beat_clock::Source::Midi,
         ClockSourceKind::Resolume => beat_clock::Source::Resolume,
         ClockSourceKind::Decks => beat_clock::Source::Decks,
+        ClockSourceKind::Link => beat_clock::Source::Link,
     }
 }
 
@@ -228,6 +233,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
             ClockSource::Midi(p) => (ClockSourceKind::Midi, Some(p.clone())),
             ClockSource::Resolume { midi_port } => (ClockSourceKind::Resolume, midi_port.clone()),
             ClockSource::Decks { midi_port } => (ClockSourceKind::Decks, midi_port.clone()),
+            ClockSource::Link { midi_port } => (ClockSourceKind::Link, midi_port.clone()),
             ClockSource::Channel(_) | ClockSource::None => (ClockSourceKind::Midi, None),
         };
         let osc = std::sync::Arc::new(OscSender::new(&cfg.resolume.osc_target())?);
@@ -266,6 +272,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                 ClockSource::Midi(port) => (ClockSourceKind::Midi, Some(port)),
                 ClockSource::Resolume { midi_port } => (ClockSourceKind::Resolume, midi_port),
                 ClockSource::Decks { midi_port } => (ClockSourceKind::Decks, midi_port),
+                ClockSource::Link { midi_port } => (ClockSourceKind::Link, midi_port),
                 _ => (ClockSourceKind::Midi, None),
             };
             if kind == ClockSourceKind::Midi && port.is_none() {

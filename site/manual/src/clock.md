@@ -1,12 +1,14 @@
 # Setting up the clock
 
 The sequencer moves its sequences forward on a clock of 24 pulses per beat. Without a clock, nothing advances. It
-takes that clock from one of three sources:
+takes that clock from one of four sources:
 
 - **MIDI clock** (the default): it counts the MIDI clock on a MIDI input.
 - **Resolume tempo**: no MIDI needed. The sequencer makes its own clock at Resolume's BPM and follows its Play,
   Pause, Stop and Resync.
 - **DJ decks**: the beat and the bars of what the DJ plays (Denon or Pioneer, [Following the DJ decks](dj-decks.md)).
+- **Ableton Link**: the tempo and the beat of a Link session on the network (Live, Traktor, djay, rekordbox,
+  Engine DJ, Resolume and many more).
 
 ## Which one to use
 
@@ -151,6 +153,22 @@ For both sources:
 - If the clock **stops** for more than two beats, running sequences freeze where they are (no triggers) and the
   chip shows "no clock". When the clock comes back, they continue from that point.
 - MIDI clock: if the port disappears (the source app was restarted), the sequencer reconnects by itself.
+
+## Ableton Link
+
+Choose **Ableton Link** under **Clock source**. The sequencer joins the Link session on your network and follows
+its tempo and beat. It only listens: it never changes the session's tempo or beat.
+
+- **Bars:** Link has no bars of its own, only a cycle the apps agree on. The sequencer takes a cycle of 16 beats:
+  bar 1, 5, 9… start where the session's 16-beat cycle starts. An app that leads with a 4-beat cycle lines up the
+  bar, but the 4 bars may be off by a bar or more.
+- **Running:** the clock runs while at least one other Link app is there. If one of them uses Link's start/stop
+  sync, it runs only while the session plays.
+- **Status bar:** `LINK 124.0 BPM · 2 peers`, `LINK · no peers` (no other Link app found: check that they are on the
+  same network and Link is on), `LINK · stopped`.
+- **Shift** works as for the other sources.
+
+Don't feed Resolume over Link from the sequencer: it sends the clock on as MIDI clock (see below).
 
 ## DJ decks
 

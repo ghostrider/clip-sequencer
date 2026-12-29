@@ -16,6 +16,12 @@
       if (c.transport === 'Stop') return `RESOLUME ${bpm} · stopped`;
       return `RESOLUME ${bpm} · ${c.synced ? 'synced' : 'press Resync'}`;
     }
+    if (c.source === 'link') {
+      const peers = app.clockOut?.state.link_peers ?? 0;
+      if (!peers) return 'LINK · no peers';
+      if (!c.running) return `LINK · ${peers} peer${peers > 1 ? 's' : ''} · stopped`;
+      return `LINK ${c.bpm?.toFixed(1) ?? '—'} BPM · ${peers} peer${peers > 1 ? 's' : ''}`;
+    }
     if (c.source === 'decks') {
       const deck = app.clockOut?.state.deck;
       if (app.deckLink?.source === 'off') return 'DECKS · off';
@@ -29,7 +35,9 @@
     return `CLOCK ${c.bpm?.toFixed(1) ?? '—'} BPM · locked${c.bar_synced ? '' : ' · bar phase not synced'}`;
   });
   let clockTitle = $derived(
-    rt?.clock.source === 'decks'
+    rt?.clock.source === 'link'
+      ? "Following the Ableton Link session (bar 1 = its 16-beat start) · click to change (Ctrl+,)"
+      : rt?.clock.source === 'decks'
       ? "Following the DJ decks (Decks tab) · click to change (Ctrl+,)"
       : rt?.clock.source === 'resolume'
       ? `Following Resolume's tempo${rt.clock.synced ? '' : '; press Resync in Resolume to line up with its beat'} · click to change (Ctrl+,)`
