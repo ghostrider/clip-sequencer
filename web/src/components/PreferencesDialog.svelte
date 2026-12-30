@@ -2,6 +2,7 @@
   // Preferences: where the clock comes from (a MIDI input, or Resolume's tempo, SPEC §3.1) and the colour
   // theme (SPEC §9.7). Saved by the app in <data-dir>/settings.json; `--clock` and `--midi-port` on the
   // command line still win for the run they are given in.
+  import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { DEFAULT_THEME_ID } from '../lib/themes';
   import type { ClockOutputs, ClockSource } from '../lib/types';
@@ -52,21 +53,26 @@
     }
   }
 
+  // Runs when the dialog opens or closes, and only then: the body reads app state that changes all the time
+  // (`app.runtime` with every clock update), which must not reload the ports or reset unsaved choices.
   $effect(() => {
-    if (app.prefsOpen) {
-      loadedChoice = undefined;
-      loadedSource = app.runtime?.clock.source ?? 'midi';
-      source = loadedSource;
-      theme = app.appearance.theme ?? DEFAULT_THEME_ID;
-      app.themePreview = true;
-      load();
-      loadRemote();
-      queueMicrotask(() => dialog?.focus());
-    } else if (app.themePreview) {
-      // Closed without Save (Cancel, Esc, another dialog): back to the saved theme.
-      app.themePreview = false;
-      app.applySavedTheme();
-    }
+    const open = app.prefsOpen;
+    untrack(() => {
+      if (open) {
+        loadedChoice = undefined;
+        loadedSource = app.runtime?.clock.source ?? 'midi';
+        source = loadedSource;
+        theme = app.appearance.theme ?? DEFAULT_THEME_ID;
+        app.themePreview = true;
+        load();
+        loadRemote();
+        queueMicrotask(() => dialog?.focus());
+      } else if (app.themePreview) {
+        // Closed without Save (Cancel, Esc, another dialog): back to the saved theme.
+        app.themePreview = false;
+        app.applySavedTheme();
+      }
+    });
   });
 
   function close() {
