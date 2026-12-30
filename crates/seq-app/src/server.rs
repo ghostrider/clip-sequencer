@@ -615,11 +615,14 @@ enum ClientMsg {
     /// Decks tab opened / closed: playheads flow only while it is open.
     DecksSubscribe,
     DecksUnsubscribe,
-    /// Decks tab: follow this DJ system (or `off`); saved in the settings.
+    /// Decks tab: the DJ system Connect starts (saved in the settings). Refused while connected.
     SetDeckSource {
         source: deck_link::SourceKind,
     },
-    /// Decks, Pioneer: our player number on Pro DJ Link (1..6), saved in the settings.
+    /// Decks tab: Connect (start the chosen source) / Disconnect.
+    DecksConnect,
+    DecksDisconnect,
+    /// Decks, Pioneer: our player number on Pro DJ Link (1..15), saved in the settings.
     SetProlinkPlayer {
         player: u8,
     },
@@ -706,8 +709,12 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
     let mut appearance = ctx.appearance.subscribe();
     let mut luts = ctx.luts.subscribe();
     let mut update = ctx.update.subscribe();
-    let (mut deck_status, mut deck_states, mut deck_source) =
-        (ctx.decks.status(), ctx.decks.decks(), ctx.decks.source());
+    let (mut deck_status, mut deck_states, mut deck_source, mut deck_chosen) = (
+        ctx.decks.status(),
+        ctx.decks.decks(),
+        ctx.decks.source(),
+        ctx.decks.chosen(),
+    );
     let mut library = ctx.library.subscribe();
     let lib = ctx.library.clone();
     let mut vlib = ctx.vlib.subscribe();
@@ -742,6 +749,7 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
             &mut deck_status,
             &mut deck_states,
             &mut deck_source,
+            &mut deck_chosen,
             &lib,
             &deck_shifts,
         ),
@@ -779,15 +787,19 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                 Err(_) => return,
             },
             r = deck_status.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts),
                 Err(_) => return,
             },
             r = deck_states.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts),
+                Err(_) => return,
+            },
+            r = deck_chosen.changed() => match r {
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts),
                 Err(_) => return,
             },
             r = deck_source.changed() => match r {
-                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts),
+                Ok(()) => decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts),
                 Err(_) => return,
             },
             _ = deck_tick.tick(), if deck_positions.is_some() => {
@@ -820,7 +832,7 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                     if socket.send(msg("library", &lib.view())).await.is_err() {
                         return;
                     }
-                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts)
+                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts)
                 }
                 Err(_) => return,
             },
@@ -835,7 +847,7 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
             r = shift_changes.changed() => match r {
                 Ok(()) => {
                     shift_changes.borrow_and_update();
-                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &lib, &deck_shifts)
+                    decks_msg(&mut deck_status, &mut deck_states, &mut deck_source, &mut deck_chosen, &lib, &deck_shifts)
                 }
                 Err(_) => return,
             },
@@ -917,6 +929,14 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                     }
                     Ok(ClientMsg::ClockResync) => {
                         ctx.beat.resync_now();
+                        continue;
+                    }
+                    Ok(ClientMsg::DecksConnect) => {
+                        ctx.decks.connect();
+                        continue;
+                    }
+                    Ok(ClientMsg::DecksDisconnect) => {
+                        ctx.decks.disconnect();
                         continue;
                     }
                     Ok(ClientMsg::SetDeckSource { source }) => {
@@ -1072,6 +1092,7 @@ fn decks_msg(
     status: &mut watch::Receiver<deck_link::Status>,
     decks: &mut watch::Receiver<std::collections::BTreeMap<u8, deck_link::DeckState>>,
     source: &mut watch::Receiver<deck_link::SourceKind>,
+    chosen: &mut watch::Receiver<deck_link::SourceKind>,
     library: &crate::library::Library,
     shifts: &crate::deck_clock::DeckShifts,
 ) -> Message {
@@ -1082,7 +1103,9 @@ fn decks_msg(
     msg(
         "decks",
         &json!({
-            "source": *source.borrow_and_update(),
+            // The chosen kind; `active`: connected (Connect pressed), only then does it run.
+            "source": *chosen.borrow_and_update(),
+            "active": *source.borrow_and_update() != deck_link::SourceKind::Off,
             "prolinkPlayer": deck_link::prolink::player(),
             "status": *status.borrow_and_update(),
             "decks": decks,
@@ -1190,9 +1213,14 @@ fn library_command(ctx: &ServerCtx, cmd: ClientMsg) {
     }
 }
 
-/// Switches the deck source and saves the choice (file IO off the async workers).
+/// Chooses the deck source (started by Connect) and saves the choice (file IO off the async workers).
 async fn set_deck_source(ctx: &ServerCtx, source: deck_link::SourceKind) {
-    ctx.decks.set_source(source);
+    if !ctx.decks.choose(source) {
+        let _ = ctx.commands.send(EngineCommand::Notice(
+            "Decks: disconnect first, then choose another DJ system".into(),
+        ));
+        return;
+    }
     let dir = ctx.data_dir.clone();
     let saved = tokio::task::spawn_blocking(move || {
         crate::settings::Settings::update(&dir, |s| -> Result<(), std::io::Error> {
@@ -1634,6 +1662,8 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::ImportDeckShifts { .. }
         | ClientMsg::ClockResync
         | ClientMsg::SetDeckSource { .. }
+        | ClientMsg::DecksConnect
+        | ClientMsg::DecksDisconnect
         | ClientMsg::SetProlinkPlayer { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();

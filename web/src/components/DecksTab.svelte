@@ -35,7 +35,6 @@
   };
 
   const SOURCES: { id: DeckSource; label: string }[] = [
-    { id: 'off', label: 'Off' },
     { id: 'stagelinq', label: 'Denon (StageLinQ)' },
     { id: 'tcnet', label: 'Pioneer (TCNet)' },
     { id: 'prolink', label: 'Pro DJ Link direct' },
@@ -679,8 +678,10 @@
 <div class="decks-tab" class:club={waveName === 'club'}>
   <div class="decks-head">
     <h2>Decks</h2>
-    <select class="pill-select" aria-label="Deck source" title="The DJ system to follow (saved). Off: nothing is sent on the network."
+    <select class="pill-select" aria-label="Deck source" disabled={view?.active}
+      title={view?.active ? 'Disconnect first to choose another DJ system' : 'The DJ system Connect starts (saved). Only one at a time.'}
       value={view?.source ?? 'off'} onchange={(e) => setSource((e.currentTarget as HTMLSelectElement).value as DeckSource)}>
+      {#if !view || view.source === 'off'}<option value="off" disabled>Choose DJ system…</option>{/if}
       {#each SOURCES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
     </select>
     {#if view?.source === 'tcnet' || view?.source === 'prolink'}
@@ -694,6 +695,10 @@
         </select>
       </label>
     {/if}
+    <button class={["btn connect", { active: view?.active }]} disabled={!view || view.source === 'off'}
+      onclick={() => app.send({ cmd: view?.active ? 'decks_disconnect' : 'decks_connect' })}
+      title={view?.active ? 'Stop listening to the DJ system (the app leaves its network)' : 'Connect to the chosen DJ system. Nothing is sent on its network before.'}>
+      {view?.active ? 'Disconnect' : 'Connect'}</button>
     <span class="status" class:on={view?.status.connected} class:lost={deckClock && app.clockOut?.state.lost}>{statusText}</span>
     <select class="pill-select" aria-label="Waveform colours" title="Waveform colours (this browser). Club: dark, for the booth."
       value={waveName} onchange={(e) => setWave((e.currentTarget as HTMLSelectElement).value as WaveThemeName)}>
@@ -761,9 +766,10 @@
     </div>
   {/if}
 
-  {#if view?.source === 'off'}
-    <p class="off-note">Choose the DJ system above to see what its decks play. Denon players (Engine OS) connect over
-      StageLinQ; Pioneer players need a PRO DJ LINK Bridge (or ShowKontrol) sending TCNet on this network.</p>
+  {#if view && !view.active}
+    <p class="off-note">Choose the DJ system above and press <b>Connect</b> to see what its decks play. Denon players
+      (Engine OS) connect over StageLinQ; Pioneer players over TCNet (with a PRO DJ LINK Bridge or ShowKontrol on this
+      network) or directly over Pro DJ Link (without the Bridge).</p>
   {/if}
 
   <div class="decks" class:grid={deckNums.length > 2}>
@@ -929,6 +935,7 @@
     border-radius: var(--radius-sm); background: var(--surface); color: var(--faint); font-size: 11px; line-height: 1.35; }
   .btn { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: var(--radius-pill); cursor: pointer; background: var(--control); color: var(--text-2); border: 1px solid var(--line-strong); }
   .btn.active { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-line); }
+  .btn.connect { min-width: 96px; font-weight: 600; }
   .off-note { margin: 0; color: var(--muted); font-size: 13px; max-width: 760px; }
 
   .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 28px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); font-size: 12px; color: var(--text-2); }

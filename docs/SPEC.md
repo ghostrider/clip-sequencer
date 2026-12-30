@@ -1099,8 +1099,13 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
   tracks have no key (no analysis). A player without status for 5 s is gone. The status line says when players are
   seen but their status doesn't arrive (Bridge or rekordbox on UDP 50002, firewall). Only one program on the PC gets
   the status, so the Bridge must not run. Firewall: `scripts/open-firewall.cmd` (also in the release zip).
-- Changing the source stops the old one (it says goodbye on the network) and clears the decks. The app says
-  goodbye at shutdown too.
+- **Connect / Disconnect** (decided 2026-12-30): the drop-down only chooses the system (saved as `deck_source`); the
+  **Connect** button next to it starts it, and only then does the app listen or send on the DJ network. One system
+  at a time: while connected the drop-down is locked and the button reads **Disconnect**. The app starts
+  disconnected, also when a system was chosen last time. Disconnect stops the source (it says goodbye on the
+  network) and clears the decks; the choice stays. The app says goodbye at shutdown too. WebSocket commands
+  `set_deck_source` (refused while connected), `decks_connect`, `decks_disconnect`; the `decks` message carries
+  `source` (the choice) and `active` (connected).
 
 **Decks**
 - Decks 1 and 2 are always shown; a source with four decks gives a 2×2 grid. An empty deck keeps its place.

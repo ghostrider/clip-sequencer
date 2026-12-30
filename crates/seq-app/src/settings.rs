@@ -169,7 +169,7 @@ pub struct Settings {
     /// Recording: clicks are taken as this many ms earlier (positive: they arrive late).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub record_latency_ms: i32,
-    /// Decks tab: the DJ system to follow (default off: nothing is sent on the network).
+    /// Decks tab: the DJ system Connect starts (default off). Nothing is sent on the network before Connect.
     #[serde(default, skip_serializing_if = "is_off")]
     pub deck_source: deck_link::SourceKind,
     /// Decks tab, Pioneer: the player number we announce as on Pro DJ Link to read the players' media (1..6;

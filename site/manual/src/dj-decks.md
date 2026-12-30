@@ -7,9 +7,11 @@ anything on it.
 
 ## Choosing the DJ system
 
-Pick the system in the drop-down at the top of the tab. The choice is saved.
+Pick the system in the drop-down at the top of the tab (the choice is saved), then press **Connect**. Only then does
+the sequencer listen to the DJ gear; before that it sends nothing on the network. One system at a time: while
+connected the drop-down is locked and the button reads **Disconnect**. Press it to leave the DJ network, for example
+before you choose another system. The sequencer always starts disconnected.
 
-- **Off** (the default): the sequencer sends nothing on the network for this tab.
 - **Denon (StageLinQ):** Denon players with Engine OS (for example a Prime GO+), on the same network as this
   computer. The sequencer finds the player by itself and shows *connected* with the player's name.
 - **Pioneer (TCNet):** Pioneer players need a **PRO DJ LINK Bridge** (or ShowKontrol) that sends TCNet on the

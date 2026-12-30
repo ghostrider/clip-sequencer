@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
   the end of the lane (one undo step). Del removes the selected steps.
 - **Move lanes by dragging** their head up or down.
+- **Decks tab: Connect / Disconnect.** The drop-down only chooses the DJ system; the sequencer joins its network
+  when you press **Connect** and leaves it with **Disconnect**. One system at a time; the app starts disconnected.
 - **Pro DJ Link direct**, a third deck source: the Pioneer players and the mixer without the PRO DJ LINK Bridge
   (track, playhead every 30 ms, tempo, master, channels on air, waveforms and beat grids from the players' media).
   **As player** now goes up to 15.

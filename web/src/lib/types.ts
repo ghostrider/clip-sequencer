@@ -418,6 +418,8 @@ export type Command =
   | { cmd: 'decks_subscribe' }
   | { cmd: 'decks_unsubscribe' }
   | { cmd: 'set_deck_source'; source: DeckSource }
+  | { cmd: 'decks_connect' }
+  | { cmd: 'decks_disconnect' }
   | { cmd: 'set_prolink_player'; player: number }
   | { cmd: 'set_clock_deck'; deck: number | null }
   | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
@@ -512,8 +514,10 @@ export type DeckSource = 'off' | 'stagelinq' | 'tcnet' | 'prolink';
 
 /** `decks` message: the source, its connection and what is on each deck. */
 export interface DecksView {
+  /** The DJ system chosen; it runs only while `active` (Connect pressed). */
   source: DeckSource;
-  /** Pioneer: the player number the app announces as on Pro DJ Link to read the players' media (1..6). */
+  active: boolean;
+  /** Pioneer: the player number the app announces as on Pro DJ Link (1..15). */
   prolinkPlayer: number;
   status: { connected: boolean; device?: string; message: string };
   decks: DeckState[];

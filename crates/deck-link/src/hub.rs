@@ -46,6 +46,8 @@ pub struct DeckHub {
     positions: Arc<watch::Sender<BTreeMap<u8, DeckPosition>>>,
     mixer: Arc<watch::Sender<Mixer>>,
     source: watch::Sender<SourceKind>,
+    /// The kind [`DeckHub::connect`] starts (chosen in the Decks tab; one at a time).
+    chosen: watch::Sender<SourceKind>,
     prefetch: mpsc::UnboundedSender<String>,
     running: Mutex<Running>,
     cache_dir: PathBuf,
@@ -62,6 +64,7 @@ impl DeckHub {
             positions: Arc::new(watch::channel(BTreeMap::new()).0),
             mixer: Arc::new(watch::channel(Mixer::default()).0),
             source: watch::channel(SourceKind::Off).0,
+            chosen: watch::channel(SourceKind::Off).0,
             prefetch,
             running: Mutex::new(Running {
                 kind: SourceKind::Off,
@@ -96,8 +99,33 @@ impl DeckHub {
     pub fn mixer(&self) -> watch::Receiver<Mixer> {
         self.mixer.subscribe()
     }
+    /// The running source (`Off`: not connected).
     pub fn source(&self) -> watch::Receiver<SourceKind> {
         self.source.subscribe()
+    }
+    /// The kind chosen for [`DeckHub::connect`].
+    pub fn chosen(&self) -> watch::Receiver<SourceKind> {
+        self.chosen.subscribe()
+    }
+
+    /// Chooses the kind [`DeckHub::connect`] starts. Only while not connected (false: refused).
+    pub fn choose(&self, kind: SourceKind) -> bool {
+        if *self.source.borrow() != SourceKind::Off {
+            return false;
+        }
+        self.chosen.send_replace(kind);
+        true
+    }
+
+    /// Starts the chosen source (nothing if `Off`).
+    pub fn connect(&self) {
+        let kind = *self.chosen.borrow(); // not held across set_source: it writes `chosen`
+        self.set_source(kind);
+    }
+
+    /// Stops the running source; the choice stays.
+    pub fn disconnect(&self) {
+        self.set_source(SourceKind::Off);
     }
 
     /// Stops the running adapter (if any) and starts `kind`.
@@ -111,6 +139,9 @@ impl DeckHub {
         r.requests = None;
         r.kind = kind;
         r.stop = CancellationToken::new();
+        if kind != SourceKind::Off {
+            self.chosen.send_replace(kind);
+        }
         self.decks.send_replace(BTreeMap::new());
         self.positions.send_replace(BTreeMap::new());
         self.mixer.send_replace(Mixer::default());
@@ -194,6 +225,30 @@ fn off_status() -> Status {
     Status {
         connected: false,
         device: None,
-        message: "off".into(),
+        message: "not connected".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_choice_changes_only_while_not_connected() {
+        let hub = DeckHub::new(std::env::temp_dir());
+        assert!(hub.choose(SourceKind::Prolink));
+        assert_eq!(*hub.chosen().borrow(), SourceKind::Prolink);
+        assert_eq!(
+            *hub.source().borrow(),
+            SourceKind::Off,
+            "choosing doesn't connect"
+        );
+        hub.running.lock().unwrap().kind = SourceKind::Prolink; // as if connected (no network in tests)
+        hub.source.send_replace(SourceKind::Prolink);
+        assert!(!hub.choose(SourceKind::Tcnet));
+        assert_eq!(*hub.chosen().borrow(), SourceKind::Prolink);
+        hub.disconnect();
+        assert!(hub.choose(SourceKind::Tcnet));
+        assert_eq!(*hub.chosen().borrow(), SourceKind::Tcnet);
     }
 }
