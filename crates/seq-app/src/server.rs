@@ -1209,9 +1209,10 @@ async fn set_deck_source(ctx: &ServerCtx, source: deck_link::SourceKind) {
 }
 
 async fn set_prolink_player(ctx: &ServerCtx, player: u8) {
-    if !(1..=6).contains(&player) {
+    if !(1..=deck_link::prolink::MAX_PLAYER).contains(&player) {
         let _ = ctx.commands.send(EngineCommand::Notice(format!(
-            "Decks: player number {player} is not possible (1 to 6)"
+            "Decks: player number {player} is not possible (1 to {})",
+            deck_link::prolink::MAX_PLAYER
         )));
         return;
     }

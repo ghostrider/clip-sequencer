@@ -1084,11 +1084,21 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
   listener node named `SEQDECKS` (ports 60000..60002; `TCNET_PORT_BASE` moves them) and asks the master for
   metadata, beat grid and waveforms per layer. The PRO DJ LINK Bridge never answers the beat grid and waveform
   requests (it wants an authentication that is not public), so the app reads them from the players' media over
-  **Pro DJ Link**, read-only: while it fetches a track it announces itself as player 6 (keep-alives on port 50000; "As player" next to the source picks 1..6, saved as
+  **Pro DJ Link**, read-only: while it fetches a track it announces itself as player 6 (keep-alives on port 50000; "As player" next to the source picks 1..15, saved as
   `prolink_player`),
   reads `export.pdb` and the track's ANLZ files from the players' file servers and finds the track by its TCNet track
   ID and title (3-band waveforms on CDJ-3000s, else the blue ones). Details: `docs/prodjlink-notes.md` (added
   2026-12-29).
+- **Pro DJ Link direct** (`prolink`, added 2026-12-30, `deck-link::prolink::direct`): the Pioneer players and mixer
+  without the Bridge. The app announces itself as player `prolink_player` (1..15, default 6; 7+ never collide with
+  a player) **all the time**, so the players send it their status (UDP 50002, ~5/s: source player, slot, rekordbox
+  ID, play state, tempo, pitch, master). CDJ-3000s broadcast their playhead every 30 ms (UDP 50001, "precise
+  position"), the DJM which channels are on air (UDP 50001, 4 or 6 channels; `Mixer::on_air` 0/1). Track key
+  `pdl:<source player>:<slot>:<id>`: title, artist and length from the export.pdb on that player's USB (slot 3) or
+  SD (2), beat grid and waveforms from the ANLZ files; no title check needed. Streaming, CD and rekordbox-Link
+  tracks have no key (no analysis). A player without status for 5 s is gone. The status line says when players are
+  seen but their status doesn't arrive (Bridge or rekordbox on UDP 50002, firewall). Only one program on the PC gets
+  the status, so the Bridge must not run. Firewall: `scripts/open-firewall.cmd` (also in the release zip).
 - Changing the source stops the old one (it says goodbye on the network) and clears the decks. The app says
   goodbye at shutdown too.
 

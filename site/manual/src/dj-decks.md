@@ -19,8 +19,17 @@ Pick the system in the drop-down at the top of the tab. The choice is saved.
   players. If one of your players uses number 6, pick a free number under **As player** next to the source (saved). Tracks streamed or played from
   rekordbox have no waveform this way.
 
+- **Pro DJ Link direct:** Pioneer players and mixer **without the Bridge**: the sequencer talks to them directly.
+  It shows up on Pro DJ Link as a player all the time (**As player**, 6 unless you change it; 7 to 15 never collide
+  with a real player), because the players send their state only to players they know. Title, artist, waveforms and
+  beat grids come from the USB stick or SD card the track was loaded from; the DJM-V10 says which channels are on
+  air. Close the PRO DJ LINK Bridge and rekordbox on this computer first: only one program gets the players' state.
+  Nothing shows on the players.
+
 If the status stays at *waiting*, check that the player (or the Bridge) and this computer are on the same network
-and that Windows' firewall lets the sequencer receive on it.
+and that Windows' firewall lets the sequencer receive on it. The release folder has **open-firewall.cmd**: double-click
+it once (it asks for administrator rights) to open the ports the DJ systems use. `open-firewall.cmd check` shows which
+programs use those ports, for example a Bridge still running.
 
 ## What a deck shows
 

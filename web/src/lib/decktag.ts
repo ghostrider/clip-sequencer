@@ -1,7 +1,7 @@
 // Tagging in the Decks tab (SPEC §16, §17): edits of a library entry's sections and markers. Pure functions on
 // entry beats; the tab turns playhead and pointer positions into beats and saves the result (`library_save`).
 
-import type { DeckState, LibraryEntry, LibraryMarker, LibrarySection, LibrarySource, SectionLabel } from './types';
+import type { DeckSource, DeckState, LibraryEntry, LibraryMarker, LibrarySection, LibrarySource, SectionLabel } from './types';
 
 export const LABELS: SectionLabel[] = ['intro', 'main', 'groove', 'break', 'build', 'outro'];
 /** Marker colours to pick from (the first is the default). */
@@ -154,7 +154,7 @@ export function deckNames(d: DeckState): { title: string; artist: string } {
 
 /** A new entry for a deck track that is not in the library (no audio: beats are the device's, moved by
  *  `offset`). StageLinQ tracks get their source, so they are found again by it; TCNet tracks by names. */
-export function newEntry(d: DeckState, source: 'stagelinq' | 'tcnet' | 'off', offset: number): LibraryEntry {
+export function newEntry(d: DeckState, source: DeckSource, offset: number): LibraryEntry {
   const { title, artist } = deckNames(d);
   const sources: LibrarySource[] =
     source === 'stagelinq' && d.trackKey ? [{ kind: 'engine', uri: d.trackKey, beat_offset: offset }] : [];

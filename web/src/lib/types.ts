@@ -508,7 +508,7 @@ export interface VlibClip {
 // ---- Decks tab (deck-link crate) ----
 
 /** The DJ system the Decks tab follows. */
-export type DeckSource = 'off' | 'stagelinq' | 'tcnet';
+export type DeckSource = 'off' | 'stagelinq' | 'tcnet' | 'prolink';
 
 /** `decks` message: the source, its connection and what is on each deck. */
 export interface DecksView {

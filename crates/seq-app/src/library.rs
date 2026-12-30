@@ -649,10 +649,10 @@ fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
 
 /// The source a deck's track would be in an entry. StageLinQ track keys are the Engine URI. TCNet track IDs are
 /// only meaningful with their media, which isn't known yet (`docs/tcnet-notes.md` point 8), so TCNet tracks have
-/// no source and match by title, artist and length only.
+/// no source and match by title, artist and length only; Pro DJ Link direct tracks (`pdl:` keys) too.
 fn deck_source(d: &DeckState) -> Option<Source> {
     let key = d.track_key.as_ref()?;
-    if key.starts_with("tcnet:") {
+    if key.starts_with("tcnet:") || key.starts_with("pdl:") {
         return None;
     }
     Some(Source::Engine {

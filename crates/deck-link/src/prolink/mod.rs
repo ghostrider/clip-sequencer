@@ -1,15 +1,20 @@
-//! Pro DJ Link, read-only and only for what TCNet withholds: the beat grid and waveforms of a loaded track
-//! (`docs/prodjlink-notes.md`). The players' file servers only answer devices that announce themselves, so while a
-//! track is fetched (and a minute after) we send keep-alives as player [`player()`] (a setting, 6 by default). The track is looked up by its
+//! Pro DJ Link (`docs/prodjlink-notes.md`). Two uses: with TCNet, only for what the Bridge withholds (the beat grid
+//! and waveforms of a loaded track); as its own source ([`direct`]), for everything, without the Bridge.
+//! The players' file servers only answer devices that announce themselves, so while a track is fetched (and a
+//! minute after; all the time for the direct source) we send keep-alives as player [`player()`] (a setting, 6 by
+//! default). The track is looked up by its
 //! rekordbox ID in the `export.pdb` on the players' USB/SD media; its analysis files (`ANLZ0000.*`) beside it hold
 //! the beat grid and the waveforms. Beat Link's crate-digger reads the media the same way.
 
 pub mod anlz;
+pub mod direct;
 mod nfs;
+pub mod packets;
 pub mod pdb;
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,14 +27,18 @@ use crate::net;
 pub const DEFAULT_PLAYER: u8 = 6;
 static PLAYER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(DEFAULT_PLAYER);
 
-/// The player number we announce as (1..6).
+/// Highest number we announce as. Real players use 1..6; software often 7..15 (Beat Link takes 7), which never
+/// collides with a player. Whether the players' file servers answer above 6 is not checked yet.
+pub const MAX_PLAYER: u8 = 15;
+
+/// The player number we announce as (1..15).
 pub fn player() -> u8 {
-    PLAYER.load(std::sync::atomic::Ordering::Relaxed)
+    PLAYER.load(Ordering::Relaxed)
 }
 
-/// Sets the player number (clamped to 1..6); the next keep-alive uses it.
+/// Sets the player number (clamped to 1..15); the next keep-alive uses it.
 pub fn set_player(n: u8) {
-    PLAYER.store(n.clamp(1, 6), std::sync::atomic::Ordering::Relaxed);
+    PLAYER.store(n.clamp(1, MAX_PLAYER), Ordering::Relaxed);
 }
 const PORT: u16 = 50000;
 const MAGIC: &[u8; 10] = b"Qspt1WmJOL";
@@ -47,6 +56,15 @@ const PDB_AGE: Duration = Duration::from_secs(600);
 const PDB_RECHECK: Duration = Duration::from_secs(20);
 /// Media slots on a player's file server: USB, SD.
 const SLOTS: [(&str, &str); 2] = [("/C/", "USB"), ("/B/", "SD")];
+
+/// The file server export and name of a status packet's slot (3 USB, 2 SD); None for others (CD, streaming, …).
+pub fn slot_path(slot: u8) -> Option<(&'static str, &'static str)> {
+    match slot {
+        3 => Some(SLOTS[0]),
+        2 => Some(SLOTS[1]),
+        _ => None,
+    }
+}
 
 /// A device seen in keep-alives.
 #[derive(Debug, Clone, PartialEq)]
@@ -146,6 +164,8 @@ pub struct ProLink {
     devices: Mutex<HashMap<Ipv4Addr, (Device, Instant)>>,
     announce_until: Mutex<Option<Instant>>,
     announcing_since: Mutex<Option<Instant>>,
+    /// Announce all the time (the direct source: the players send their status only to announced devices).
+    hold: AtomicBool,
     media: tokio::sync::Mutex<HashMap<(Ipv4Addr, &'static str), Media>>,
 }
 
@@ -166,6 +186,7 @@ impl ProLink {
             devices: Mutex::new(HashMap::new()),
             announce_until: Mutex::new(None),
             announcing_since: Mutex::new(None),
+            hold: AtomicBool::new(false),
             media: tokio::sync::Mutex::new(HashMap::new()),
         });
         let (me, stop) = (pl.clone(), stop.clone());
@@ -214,7 +235,7 @@ impl ProLink {
 
     async fn tick(&self) {
         let until = *self.announce_until.lock().unwrap();
-        let on = until.is_some_and(|u| Instant::now() < u);
+        let on = self.hold.load(Ordering::Relaxed) || until.is_some_and(|u| Instant::now() < u);
         if !on {
             if self.announcing_since.lock().unwrap().take().is_some() {
                 log::info!("Pro DJ Link: stopped announcing as player {}", player());
@@ -235,6 +256,32 @@ impl ProLink {
         };
         let b = keep_alive(player(), mac, ip, peers);
         let _ = self.sock.send_to(&b, (bcast, PORT)).await;
+    }
+
+    /// Stay announced all the time (`true`), or only while fetching.
+    pub fn hold(&self, on: bool) {
+        self.hold.store(on, Ordering::Relaxed);
+        if on {
+            let mut s = self.announcing_since.lock().unwrap();
+            if s.is_none() {
+                log::info!("Pro DJ Link: announcing as player {}", player());
+                *s = Some(Instant::now());
+            }
+        }
+    }
+
+    /// Every device seen in the last 10 s (players, mixer, software), by number.
+    pub fn devices(&self) -> Vec<Device> {
+        let mut v: Vec<Device> = self
+            .devices
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|(_, seen)| seen.elapsed() < Duration::from_secs(10))
+            .map(|(d, _)| d.clone())
+            .collect();
+        v.sort_by_key(|d| d.number);
+        v
     }
 
     pub fn players(&self) -> Vec<Device> {
@@ -300,6 +347,34 @@ impl ProLink {
             }
         }
         None
+    }
+
+    /// The database row of track `id` on player `number`'s media `slot` (status packet codes). No title check: the
+    /// status says exactly where the track is.
+    pub async fn meta_on(&self, number: u8, slot: u8, id: u32) -> Option<pdb::Track> {
+        let (path, _) = slot_path(slot)?;
+        let ip = self.players().into_iter().find(|d| d.number == number)?.ip;
+        self.announce().await;
+        let mut media = self.media.lock().await;
+        let want = Want {
+            id,
+            title: "",
+            length_s: 0.0,
+        };
+        self.find(&mut media, ip, path, &want).await
+    }
+
+    /// The analysis of track `id` on player `number`'s media `slot`.
+    pub async fn track_on(&self, number: u8, slot: u8, id: u32) -> Option<Found> {
+        let (path, slot_name) = slot_path(slot)?;
+        let ip = self.players().into_iter().find(|d| d.number == number)?.ip;
+        let t = self.meta_on(number, slot, id).await?;
+        let analysis = self.analysis(ip, path, &t).await;
+        Some(Found {
+            track: t,
+            analysis,
+            from: format!("player {number} {slot_name}"),
+        })
     }
 
     async fn find(
@@ -383,6 +458,46 @@ impl ProLink {
     }
 }
 
+/// The analysis as the decks show it: beat grid markers (downbeats on multiples of 4), waveforms, the analysed
+/// tempo. `length_s`: the track's length (0: the database's). None if the media holds no analysis.
+pub fn track_info(key: &str, f: Found, length_s: f64) -> Option<crate::model::TrackInfo> {
+    use crate::model::{Grid, Marker, TrackInfo};
+    let a = f.analysis;
+    if a.overview.is_none() && a.beats.is_empty() {
+        return None;
+    }
+    let down = a.beats.iter().position(|b| b.in_bar == 1).unwrap_or(0) as i64;
+    let markers: Vec<Marker> = a
+        .beats
+        .iter()
+        .enumerate()
+        .map(|(i, b)| Marker {
+            seconds: b.ms as f64 / 1000.0,
+            beat: i as i64 - down,
+        })
+        .collect();
+    let bpm = match (markers.first(), markers.last()) {
+        (Some(a), Some(b)) if b.seconds > a.seconds => {
+            60.0 * (b.beat - a.beat) as f64 / (b.seconds - a.seconds)
+        }
+        _ => a.beats.first().map_or(0.0, |b| b.bpm100 as f64 / 100.0),
+    };
+    Some(TrackInfo {
+        key: key.to_owned(),
+        title: f.track.title,
+        artist: f.track.artist,
+        length_s: if length_s > 0.0 {
+            length_s
+        } else {
+            f.track.duration as f64
+        },
+        bpm,
+        overview: a.overview,
+        detail: a.detail,
+        grid: (markers.len() >= 2).then_some(Grid { markers }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +541,7 @@ mod tests {
         let t = pdb::Track {
             id: 78,
             title: "Namatik (Original Mix)".into(),
+            artist: String::new(),
             duration: 479,
             analyze_path: String::new(),
         };

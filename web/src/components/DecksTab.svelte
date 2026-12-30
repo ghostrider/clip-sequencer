@@ -38,6 +38,7 @@
     { id: 'off', label: 'Off' },
     { id: 'stagelinq', label: 'Denon (StageLinQ)' },
     { id: 'tcnet', label: 'Pioneer (TCNet)' },
+    { id: 'prolink', label: 'Pro DJ Link direct' },
   ];
 
   let waveName = $state<WaveThemeName>(store.get<WaveThemeName>(WAVE_KEY, 'bright') === 'club' ? 'club' : 'bright');
@@ -74,7 +75,7 @@
   });
   /** Decks 1 and 2 always (nothing jumps when tracks change), more when the device has them. */
   const deckNums = $derived(
-    [...new Set([1, 2, ...[...states.keys()].filter((n) => view?.source !== 'tcnet' || used.includes(n))])].sort((a, b) => a - b),
+    [...new Set([1, 2, ...[...states.keys()].filter((n) => (view?.source !== 'tcnet' && view?.source !== 'prolink') || used.includes(n))])].sort((a, b) => a - b),
   );
 
   // ---- Mixer: fader levels, crossfader, on air ----
@@ -682,12 +683,14 @@
       value={view?.source ?? 'off'} onchange={(e) => setSource((e.currentTarget as HTMLSelectElement).value as DeckSource)}>
       {#each SOURCES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
     </select>
-    {#if view?.source === 'tcnet'}
-      <label class="pl-player" title="To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses.">
+    {#if view?.source === 'tcnet' || view?.source === 'prolink'}
+      <label class="pl-player" title={view.source === 'prolink'
+        ? "The app joins Pro DJ Link as this player number, all the time (saved): the players send their status only to announced devices. Pick one no player of yours uses; 7 and up never collide with a player."
+        : "To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses."}>
         <span>As player</span>
         <select class="pill-select" aria-label="Pro DJ Link player number" value={view.prolinkPlayer ?? 6}
           onchange={(e) => app.send({ cmd: 'set_prolink_player', player: Number((e.currentTarget as HTMLSelectElement).value) })}>
-          {#each [1, 2, 3, 4, 5, 6] as p (p)}<option value={p}>{p}</option>{/each}
+          {#each Array.from({ length: 15 }, (_, i) => i + 1) as p (p)}<option value={p}>{p}</option>{/each}
         </select>
       </label>
     {/if}

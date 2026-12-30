@@ -1,11 +1,13 @@
 //! The tracks table of rekordbox's `export.pdb` on a player's media (DeviceSQL; layout as in Deep Symmetry's
-//! crate-digger, `docs/prodjlink-notes.md`): track ID -> title, length and the path of its analysis files.
+//! crate-digger, `docs/prodjlink-notes.md`): track ID -> title, artist, length and the path of its analysis files.
 
 /// One track row, as far as we use it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
     pub id: u32,
     pub title: String,
+    /// Empty if the track has none.
+    pub artist: String,
     /// Seconds.
     pub duration: u16,
     /// `/PIONEER/USBANLZ/…/ANLZ0000.DAT`; the `.EXT` and `.2EX` files are beside it.
@@ -13,6 +15,7 @@ pub struct Track {
 }
 
 const TRACKS: u32 = 0;
+const ARTISTS: u32 = 2;
 const PAGE_HEADER: usize = 0x28;
 /// Page flag of index pages (no rows).
 const INDEX_PAGE: u8 = 0x40;
@@ -54,14 +57,68 @@ fn string(b: &[u8], at: usize) -> Option<String> {
     }
 }
 
-fn track_row(b: &[u8], at: usize) -> Option<Track> {
+/// A track row and its artist ID (0: none).
+fn track_row(b: &[u8], at: usize) -> Option<(Track, u32)> {
     let s = |i: usize| string(b, at + u16le(b, at + 0x5e + i * 2)? as usize);
-    Some(Track {
+    let t = Track {
         id: u32le(b, at + 0x48)?,
+        artist: String::new(),
         duration: u16le(b, at + 0x54)?,
         title: s(STRING_TITLE)?,
         analyze_path: s(STRING_ANALYZE_PATH)?,
-    })
+    };
+    Some((t, u32le(b, at + 0x44)?))
+}
+
+/// An artist row: ID at 4; the name's offset at 9 (one byte), or at 0x0a (two bytes) in rows of subtype 0x64.
+fn artist_row(b: &[u8], at: usize) -> Option<(u32, String)> {
+    let ofs = if u16le(b, at)? == 0x64 {
+        u16le(b, at + 0x0a)? as usize
+    } else {
+        *b.get(at + 9)? as usize
+    };
+    Some((u32le(b, at + 4)?, string(b, at + ofs)?))
+}
+
+/// The start of every row of `table` (absolute offsets in the file).
+fn rows(b: &[u8], page_len: usize, tables: usize, table: u32) -> Result<Vec<usize>, String> {
+    let (first, last) = (0..tables)
+        .map(|i| 0x1c + i * 16)
+        .find(|&o| u32le(b, o) == Some(table))
+        .and_then(|o| Some((u32le(b, o + 8)?, u32le(b, o + 12)?)))
+        .ok_or(format!("no table {table}"))?;
+    let mut out = Vec::new();
+    let mut page = first;
+    for _ in 0..b.len() / page_len + 1 {
+        let po = page as usize * page_len;
+        let p = b.get(po..po + page_len).ok_or("page outside the file")?;
+        let small = p[0x18] as usize;
+        let large = u16le(p, 0x22).unwrap_or(0) as usize;
+        let n = if large > small && large != 0x1fff {
+            large
+        } else {
+            small
+        };
+        if p[0x1b] & INDEX_PAGE == 0 && u32le(p, 8) == Some(table) {
+            for g in 0..n.div_ceil(16) {
+                let end = page_len - g * GROUP;
+                let present = u16le(p, end - 4).unwrap_or(0);
+                for r in 0..16.min(n - g * 16) {
+                    if present & (1 << r) == 0 {
+                        continue;
+                    }
+                    if let Some(off) = u16le(p, end - 6 - r * 2) {
+                        out.push(po + PAGE_HEADER + off as usize);
+                    }
+                }
+            }
+        }
+        if page == last {
+            break;
+        }
+        page = u32le(p, 0x0c).ok_or("bad page")?;
+    }
+    Ok(out)
 }
 
 /// All tracks of an export.pdb.
@@ -73,44 +130,17 @@ pub fn tracks(b: &[u8]) -> Result<Vec<Track>, String> {
             "not an export.pdb (page length {page_len}, {tables} tables)"
         ));
     }
-    let (first, last) = (0..tables)
-        .map(|i| 0x1c + i * 16)
-        .find(|&o| u32le(b, o) == Some(TRACKS))
-        .and_then(|o| Some((u32le(b, o + 8)?, u32le(b, o + 12)?)))
-        .ok_or("no tracks table")?;
+    let artists: std::collections::HashMap<u32, String> = rows(b, page_len, tables, ARTISTS)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|o| artist_row(b, o))
+        .collect();
     let mut out = Vec::new();
-    let mut page = first;
-    for _ in 0..b.len() / page_len + 1 {
-        let po = page as usize * page_len;
-        let p = b.get(po..po + page_len).ok_or("page outside the file")?;
-        let small = p[0x18] as usize;
-        let large = u16le(p, 0x22).unwrap_or(0) as usize;
-        let rows = if large > small && large != 0x1fff {
-            large
-        } else {
-            small
-        };
-        if p[0x1b] & INDEX_PAGE == 0 && u32le(p, 8) == Some(TRACKS) {
-            for g in 0..rows.div_ceil(16) {
-                let end = page_len - g * GROUP;
-                let present = u16le(p, end - 4).unwrap_or(0);
-                for r in 0..16.min(rows - g * 16) {
-                    if present & (1 << r) == 0 {
-                        continue;
-                    }
-                    let Some(off) = u16le(p, end - 6 - r * 2) else {
-                        continue;
-                    };
-                    if let Some(t) = track_row(p, PAGE_HEADER + off as usize) {
-                        out.push(t);
-                    }
-                }
-            }
+    for o in rows(b, page_len, tables, TRACKS).map_err(|_| "no tracks table")? {
+        if let Some((mut t, artist)) = track_row(b, o) {
+            t.artist = artists.get(&artist).cloned().unwrap_or_default();
+            out.push(t);
         }
-        if page == last {
-            break;
-        }
-        page = u32le(p, 0x0c).ok_or("bad page")?;
     }
     Ok(out)
 }
@@ -137,6 +167,7 @@ pub(crate) mod tests {
     /// A track row: fixed part (0x5e bytes), 21 string offsets, then the strings.
     fn row(id: u32, duration: u16, title: Vec<u8>, path: Vec<u8>) -> Vec<u8> {
         let mut r = vec![0u8; 0x5e + 21 * 2];
+        r[0x44..0x48].copy_from_slice(&id.to_le_bytes()); // artist ID = track ID in these tests
         r[0x48..0x4c].copy_from_slice(&id.to_le_bytes());
         r[0x54..0x56].copy_from_slice(&duration.to_le_bytes());
         let empty = r.len();
@@ -152,17 +183,46 @@ pub(crate) mod tests {
         r
     }
 
+    /// An artist row of subtype 0x60 (name offset in one byte).
+    fn artist(id: u32, name: Vec<u8>) -> Vec<u8> {
+        let mut r = vec![0u8; 0x0a];
+        r[0..2].copy_from_slice(&0x60u16.to_le_bytes());
+        r[4..8].copy_from_slice(&id.to_le_bytes());
+        r[8] = 3;
+        r[9] = 0x0a;
+        r.extend_from_slice(&name);
+        r
+    }
+
     /// A file with a header page and one data page of the tracks table holding `rows` (one absent).
     pub(crate) fn pdb(rows: &[Vec<u8>]) -> Vec<u8> {
+        pdb_with(&[(TRACKS, rows.to_vec())])
+    }
+
+    /// A header page and one data page per table.
+    fn pdb_with(tables: &[(u32, Vec<Vec<u8>>)]) -> Vec<u8> {
         let pl = 4096;
-        let mut b = vec![0u8; pl * 2];
+        let mut b = vec![0u8; pl * (1 + tables.len())];
         b[4..8].copy_from_slice(&(pl as u32).to_le_bytes());
-        b[8..12].copy_from_slice(&1u32.to_le_bytes());
-        b[0x1c..0x20].copy_from_slice(&TRACKS.to_le_bytes());
-        b[0x24..0x28].copy_from_slice(&1u32.to_le_bytes()); // first page
-        b[0x28..0x2c].copy_from_slice(&1u32.to_le_bytes()); // last page
-        let p = &mut b[pl..];
-        p[8..12].copy_from_slice(&TRACKS.to_le_bytes());
+        b[8..12].copy_from_slice(&(tables.len() as u32).to_le_bytes());
+        for (n, (table, rows)) in tables.iter().enumerate() {
+            let h = 0x1c + n * 16;
+            let page = n as u32 + 1;
+            b[h..h + 4].copy_from_slice(&table.to_le_bytes());
+            b[h + 8..h + 12].copy_from_slice(&page.to_le_bytes()); // first page
+            b[h + 12..h + 16].copy_from_slice(&page.to_le_bytes()); // last page
+            page_of(
+                &mut b[pl * page as usize..pl * (page as usize + 1)],
+                *table,
+                rows,
+            );
+        }
+        b
+    }
+
+    fn page_of(p: &mut [u8], table: u32, rows: &[Vec<u8>]) {
+        let pl = p.len();
+        p[8..12].copy_from_slice(&table.to_le_bytes());
         p[0x18] = rows.len() as u8 + 1;
         let mut heap = PAGE_HEADER;
         let mut present = 0u16;
@@ -175,7 +235,6 @@ pub(crate) mod tests {
             heap += r.len().next_multiple_of(4);
         }
         p[pl - 4..pl - 2].copy_from_slice(&present.to_le_bytes());
-        b
     }
 
     #[test]
@@ -204,6 +263,27 @@ pub(crate) mod tests {
             "/PIONEER/USBANLZ/P008/000280B8/ANLZ0000.DAT"
         );
         assert_eq!(t[1].title, "Drágonfly");
+        assert_eq!(t[0].artist, "", "no artists table");
+    }
+
+    #[test]
+    fn tracks_get_their_artist() {
+        let f = pdb_with(&[
+            (ARTISTS, vec![artist(78, short("Alan Cerra"))]),
+            (
+                TRACKS,
+                vec![
+                    row(78, 479, short("Namatik"), short("/a.DAT")),
+                    row(5, 1, short("X"), short("/b.DAT")),
+                ],
+            ),
+        ]);
+        let t = tracks(&f).unwrap();
+        assert_eq!(
+            (t[0].title.as_str(), t[0].artist.as_str()),
+            ("Namatik", "Alan Cerra")
+        );
+        assert_eq!(t[1].artist, "", "unknown artist ID");
     }
 
     #[test]

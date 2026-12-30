@@ -55,9 +55,34 @@ players on 2026-12-29 (CDJ-3000X ×3, CDJ-3000, DJM-V10, Bridge on the Resolume 
   - Also there, not used yet: `PWV4`/`PWV5` (colour preview / detail), `PCOB`/`PCO2` (cues), `PSSI` (phrase
     structure), `PQT2`, `PWVC`, `PVDI`.
 
+## Pro DJ Link direct (the source without the Bridge, 2026-12-30)
+
+Packet layouts from the Deep Symmetry analysis (vcdj, beats, mixer pages) and Beat Link's code (PrecisePosition,
+CdjStatus, MixerStatus, BeatFinder). Big-endian; device number at 0x21. Built and unit-tested on 2026-12-30 without
+the venue: checked only against a simulated player on 127.0.0.1 so far.
+
+- **CDJ status** (type 0x0a, UDP 50002, unicast to every announced device, ~200 ms; ≥ 0xcc bytes, CDJ-3000 0x200):
+  source player 0x28, slot 0x29 (2 SD, 3 USB), track type 0x2a (1 rekordbox), rekordbox ID 0x2c (4), P1 play mode
+  0x7b, flags 0x89 (0x40 play from 0xd4 bytes on, 0x20 master, 0x10 sync, 0x08 on air), pitch 0x8d (3, 0x100000 =
+  normal), BPM × 100 0x92 (2, ffff none), beat 0xa0 (4, ffffffff none), beat in bar 0xa6.
+- **Precise position** (type 0x0b, UDP 50001, CDJ-3000, 0x3c bytes, every 30 ms while a track is loaded): length
+  in whole seconds 0x24 (4), playhead ms 0x28 (4), pitch 0x2c (4, signed, hundredths of a percent), effective BPM
+  × 10 0x38 (4, ffffffff unknown).
+- **Channels on air** (type 0x03, UDP 50001, from the DJM): channels 1–4 at 0x24..0x27; the 6-channel packet
+  (0x35 bytes, DJM-V10) adds 5, 6 at 0x2d, 0x2e. Non-zero = on air.
+- **Mixer status** (type 0x29, UDP 50002, 0x38 bytes): flags 0x27, 0x20 = tempo master.
+- **Beat** (type 0x28, UDP 50001, 0x60 bytes): BPM × 100 0x5a, pitch 0x55 (3), beat in bar 0x5c. Parsed, not used
+  yet (positions come from the precise position packets).
+- The status packets did not reach us on 2026-12-29 because we only listened on 50000; they go to 50002, where
+  only one program on the PC gets them (the Bridge, if it runs).
+- Numbers above 6: the players send status to any announced number (Beat Link uses 7..15). Whether their file
+  servers answer a 7 is to be checked (they refused us before we announced at all).
+
 ## Open points
 
-- Player 6 may be taken: "As player" in the Decks tab picks another free number (1–6).
+- Live check of the direct source at the venue: status, positions, on air, a 7 as our number.
+
+- Player 6 may be taken: "As player" in the Decks tab picks another free number (1–15).
 - CDJ-3000 firmware 3.64 (2026-12-10) is said to encrypt Pro DJ Link (a Beat Link fork's issue, not confirmed);
   whether the file server still answers after it is unknown.
 - Tracks streamed (Beatport/SoundCloud) or from rekordbox over Link have no media to read.

@@ -570,6 +570,17 @@ Decks tab first.
       status, untagged, missing.
 - [x] Tag manager: rename (merges), delete. Status draft / done, rating, notes.
 
+## M41 — Pro DJ Link direct: Pioneer without the Bridge (requested by Uli 2026-12-30, SPEC §18, notes `docs/prodjlink-notes.md`)
+- [x] `deck-link::prolink::packets`: CDJ status, precise position, beat, on-air, mixer status; unit tests.
+- [x] `deck-link::prolink::direct`: source `prolink`, announced all the time, status on UDP 50002, positions and
+      on-air on 50001; track key `pdl:<player>:<slot>:<id>`, title/artist/length from export.pdb (artists table),
+      analysis from the ANLZ files; status line for missing status (Bridge, firewall).
+- [x] Decks tab "Pro DJ Link direct", "As player" 1..15; library matching by names (as TCNet).
+- [x] `scripts/open-firewall.cmd` (ports 50000–50002, 51337, 60000–60002, 65023–65535; `check`, `remove`), in the
+      release zip.
+- [x] Checked against a simulated player on 127.0.0.1 (deck state, tempo, positions, on air, master).
+- [ ] Live at the venue: real players, waveforms, the clock on it; a player number above 6.
+
 ## M40 — Ableton Link as a clock source (requested by Uli 2026-12-29, SPEC §18)
 - [x] `beat-clock`: source `Link` (join the session, read only; quantum 16 → bar 1, 5, 9; runs with peers, honours
       start/stop sync once a peer uses it); peers in the clock view.

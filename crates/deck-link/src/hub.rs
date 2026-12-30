@@ -22,6 +22,8 @@ pub enum SourceKind {
     Stagelinq,
     /// Pioneer through PRO DJ LINK Bridge, ShowKontrol, …
     Tcnet,
+    /// Pioneer players and mixer directly over Pro DJ Link, without the Bridge.
+    Prolink,
 }
 
 /// A track without full analysis (or not found) is asked for again after this long.
@@ -135,6 +137,9 @@ impl DeckHub {
             }
             SourceKind::Tcnet => {
                 tokio::spawn(crate::tcnet::run(ev, rx, stop));
+            }
+            SourceKind::Prolink => {
+                tokio::spawn(crate::prolink::direct::run(ev, rx, stop));
             }
             SourceKind::Off => unreachable!(),
         }
