@@ -5,6 +5,7 @@
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import type { VlibClip } from '../lib/types';
+  import { copyText } from '../lib/secure';
   import {
     LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, middleShot,
     parseTags, resLabel, scanProgress, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
@@ -277,11 +278,9 @@
   }
   let copied = $state(false);
   async function copyPath(c: VlibClip) {
-    try {
-      await navigator.clipboard.writeText(c.path);
-      copied = true;
-      setTimeout(() => (copied = false), 1200);
-    } catch { /* no clipboard */ }
+    if (!(await copyText(c.path))) return;
+    copied = true;
+    setTimeout(() => (copied = false), 1200);
   }
   const dirOf = (c: VlibClip) => {
     const root = v?.folders.find((r) => r.id === c.root)?.path ?? '';

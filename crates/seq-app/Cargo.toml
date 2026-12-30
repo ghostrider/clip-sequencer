@@ -14,6 +14,7 @@ description = "Resolume clip sequencer: engine, storage, UI server"
 
 [dependencies]
 seq-core.workspace = true
+if-addrs = "0.16"
 lut-core.workspace = true
 clock-in = { path = "../clock-in" }
 deck-link = { path = "../deck-link" }

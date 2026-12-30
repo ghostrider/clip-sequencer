@@ -77,6 +77,16 @@ play. It sends nothing to the internet. [Following the DJ decks](dj-decks.md).
 **Preferences → Video Library**: **Preview pictures per clip** (1 to 12) and **Re-index all clips**. Both apply at once.
 [The Video Library](video-library.md).
 
+## Opening the UI from another computer
+
+By default only this computer can open the sequencer's UI. Switch on **Preferences → Remote → Allow access from
+other computers** and restart the app: then a browser on another computer or a tablet in the same network can open
+it. The Remote tab lists the addresses to type there, for example `http://192.168.1.20:8090`. Windows' firewall
+must let the sequencer in: run **open-firewall.cmd** from the release folder once, or allow it when Windows asks.
+
+There is no password: anyone in that network can then control the sequencer. Use it only in a network you trust,
+and switch it off again when you no longer need it (also takes effect at the next start).
+
 ## Logging
 
 Logs go to the Console tab and to daily files in `logs\` in the data folder (kept for 7 days). For more detail,

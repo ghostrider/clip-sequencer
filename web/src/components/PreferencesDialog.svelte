@@ -21,6 +21,16 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let dialog: HTMLDivElement | undefined = $state();
+  /** Whether the UI answers other computers right now, and its addresses for them (`/api/remote`). */
+  let remote = $state<{ exposed: boolean; urls: string[] } | null>(null);
+  async function loadRemote() {
+    try {
+      const r = await fetch('/api/remote');
+      remote = r.ok ? await r.json() : null;
+    } catch {
+      remote = null;
+    }
+  }
 
   async function load() {
     loading = true;
@@ -50,6 +60,7 @@
       theme = app.appearance.theme ?? DEFAULT_THEME_ID;
       app.themePreview = true;
       load();
+      loadRemote();
       queueMicrotask(() => dialog?.focus());
     } else if (app.themePreview) {
       // Closed without Save (Cancel, Esc, another dialog): back to the saved theme.
@@ -115,6 +126,8 @@
           onclick={() => (app.prefsTab = 'recording')}>Recording</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'videos'} aria-controls="prefs-videos"
           onclick={() => (app.prefsTab = 'videos')}>Video Library</button>
+        <button class="tab" role="tab" aria-selected={app.prefsTab === 'remote'} aria-controls="prefs-remote"
+          onclick={() => (app.prefsTab = 'remote')}>Remote</button>
         <button class="tab" role="tab" aria-selected={app.prefsTab === 'log'} aria-controls="prefs-log"
           onclick={() => (app.prefsTab = 'log')}>Log</button>
       </div>
@@ -292,6 +305,33 @@
           <span class="meta">{videoProgress ?? (videos?.folders.length ? `${videos.clips} clips` : 'No library folders yet: add one in the Video Library tab.')}</span></div>
         <p class="meta">Reads every clip again and makes new pictures, also for clips that failed. Tags, status, ratings and
           notes stay. For new, changed and moved clips, <strong>Scan</strong> in the Video Library tab is enough.</p>
+      </div>
+      <div class="prefs-group" id="prefs-remote" role="tabpanel" aria-label="Remote" hidden={app.prefsTab !== 'remote'}>
+        <label class="radio">
+          <input type="checkbox" checked={app.appearance.remote_ui}
+            onchange={(e) => app.send({ cmd: 'set_remote_ui', on: (e.currentTarget as HTMLInputElement).checked })} />
+          <span>Allow access from other computers</span>
+        </label>
+        <p class="meta">Other computers and tablets on the same network can open the sequencer's UI in a browser and
+          control everything, without a password. Only turn it on in a network you trust. Off: only this computer.
+          Applies when the app starts next time.</p>
+        {#if remote}
+          {#if remote.exposed && remote.urls.length}
+            <div class="caps">Open on the other computer</div>
+            {#each remote.urls as u (u)}<div><code>{u}</code></div>{/each}
+            <p class="meta">Windows' firewall must let the sequencer in (open-firewall.cmd in the release folder does
+              that, or answer Windows' question when the app starts).</p>
+          {:else if remote.exposed}
+            <p class="meta">Open to other computers, but this computer has no network address right now.</p>
+          {:else if app.appearance.remote_ui}
+            <p class="meta"><strong>Restart the app</strong> to open it to other computers.</p>
+          {:else}
+            <p class="meta">Right now only this computer can open the UI.</p>
+          {/if}
+          {#if remote.exposed && !app.appearance.remote_ui}
+            <p class="meta"><strong>Restart the app</strong> to close it to other computers.</p>
+          {/if}
+        {/if}
       </div>
       <div class="prefs-group" id="prefs-log" role="tabpanel" aria-label="Log" hidden={app.prefsTab !== 'log'}>
         <label class="radio">

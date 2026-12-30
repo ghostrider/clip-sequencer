@@ -160,6 +160,10 @@ pub struct Settings {
     /// Preferences → Log debug messages: the app's own DEBUG records go to the Console tab and the log file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub debug_log: bool,
+    /// Preferences → Remote: the UI server listens on every network interface, not only 127.0.0.1, so other
+    /// computers can open the UI (no password; SPEC §12.2). Applies at the next start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_ui: bool,
     /// A version the user chose to skip at the start-up question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_skipped: Option<String>,
@@ -270,6 +274,7 @@ mod tests {
             guide_lines: Some(16),
             update_check: Some(false),
             debug_log: true,
+            remote_ui: true,
             update_skipped: Some("0.5.1".into()),
             record_quantize: Some(2),
             record_latency_ms: -40,

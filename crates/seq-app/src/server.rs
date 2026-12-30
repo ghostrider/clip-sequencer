@@ -41,6 +41,8 @@ pub struct ServerCtx {
     pub rest: RestClient,
     /// The port the UI server actually listens on (after any fallback).
     pub ui_port: u16,
+    /// The UI server answers other computers too (Preferences → Remote, at start).
+    pub ui_remote: bool,
     /// The desktop shell, if the UI runs in its window (`ShellAction`s go there).
     pub shell: Option<mpsc::UnboundedSender<ShellAction>>,
     /// Headless only: cancelling it shuts the app down like Ctrl+C (`quit` from the browser UI).
@@ -102,6 +104,8 @@ pub struct Appearance {
     pub guide_lines: Option<u32>,
     /// Preferences → Log debug messages.
     pub debug_log: bool,
+    /// Preferences → Remote (saved; the running server may differ until the next start, see `/api/remote`).
+    pub remote_ui: bool,
     /// Recording (SPEC §7.9): quantize in sixteenths and the latency offset in ms.
     pub record_quantize: u32,
     pub record_latency_ms: i32,
@@ -114,6 +118,7 @@ impl From<&Settings> for Appearance {
             custom_themes: s.custom_themes.clone(),
             guide_lines: s.guide_lines,
             debug_log: s.debug_log,
+            remote_ui: s.remote_ui,
             record_quantize: s.record_quantize.unwrap_or(1),
             record_latency_ms: s.record_latency_ms,
         }
@@ -166,6 +171,7 @@ pub fn router(ctx: ServerCtx) -> Router {
     Router::new()
         .route("/ws", get(ws_upgrade))
         .route("/api/version", get(api_version))
+        .route("/api/remote", get(api_remote))
         .route("/api/licenses", get(api_licenses))
         .route("/api/ffgl", get(ffgl_status))
         .route("/api/ffgl/install", post(ffgl_install))
@@ -229,6 +235,34 @@ pub async fn serve(listener: tokio::net::TcpListener, ctx: ServerCtx) -> anyhow:
 }
 
 /// Identifies the app (also used by a second instance to find this one, `ui_port`).
+/// Preferences → Remote: whether the UI answers other computers now, and the addresses to open it there.
+async fn api_remote(State(ctx): State<ServerCtx>) -> impl IntoResponse {
+    let urls = if ctx.ui_remote {
+        remote_urls(ctx.ui_port)
+    } else {
+        Vec::new()
+    };
+    axum::Json(json!({ "exposed": ctx.ui_remote, "urls": urls }))
+}
+
+/// `http://<address>:<port>` for each IPv4 address of this computer's network interfaces (not loopback, not
+/// link-local 169.254.x.x).
+pub fn remote_urls(port: u16) -> Vec<String> {
+    let mut v: Vec<String> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(a) if !a.ip.is_loopback() && !a.ip.is_link_local() => {
+                Some(format!("http://{}:{port}", a.ip))
+            }
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 async fn api_version(State(ctx): State<ServerCtx>) -> impl IntoResponse {
     axum::Json(json!({
         "app": crate::APP_ID,
@@ -612,6 +646,10 @@ enum ClientMsg {
     SetDebugLog {
         on: bool,
     },
+    /// Preferences → Remote: allow other computers to open the UI (saved; applies at the next start).
+    SetRemoteUi {
+        on: bool,
+    },
     /// Decks tab opened / closed: playheads flow only while it is open.
     DecksSubscribe,
     DecksUnsubscribe,
@@ -958,7 +996,8 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::DeleteTheme { .. }
                         | ClientMsg::SetGuideLines { .. }
                         | ClientMsg::SetRecordOptions { .. }
-                        | ClientMsg::SetDebugLog { .. }),
+                        | ClientMsg::SetDebugLog { .. }
+                        | ClientMsg::SetRemoteUi { .. }),
                     ) => {
                         theme_command(&ctx, cmd).await;
                         continue;
@@ -1709,6 +1748,7 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::SetGuideLines { .. }
         | ClientMsg::SetRecordOptions { .. }
         | ClientMsg::SetDebugLog { .. }
+        | ClientMsg::SetRemoteUi { .. }
         | ClientMsg::LutCreate { .. }
         | ClientMsg::LutRename { .. }
         | ClientMsg::LutDelete { .. }
@@ -1932,6 +1972,17 @@ async fn theme_command(ctx: &ServerCtx, cmd: ClientMsg) {
             update_appearance(ctx, move |s| {
                 s.record_quantize = (quantize != 1).then_some(quantize);
                 s.record_latency_ms = latency_ms;
+                Ok(())
+            })
+            .await;
+        }
+        ClientMsg::SetRemoteUi { on } => {
+            log::info!(
+                "Preferences: access from other computers {} (from the next start)",
+                if on { "on" } else { "off" }
+            );
+            update_appearance(ctx, move |s| {
+                s.remote_ui = on;
                 Ok(())
             })
             .await;

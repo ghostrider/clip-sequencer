@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, SIXTEENTHS_PER_BAR, repeatLabel, waitLabel } from '../lib/app.svelte';
   import type { SequenceView } from '../lib/types';
+  import { uuid } from '../lib/secure';
   import SeqSyncDialog from './SeqSyncDialog.svelte';
 
   let deck = $derived(app.viewDeck);
@@ -48,7 +49,7 @@
 
   function duplicate(v: SequenceView) {
     if (!deck) return;
-    const id = crypto.randomUUID();
+    const id = uuid();
     app.edit({ op: 'duplicate_sequence', seq: v.sequence.id, id, name: app.uniqueName(deck, `${v.sequence.name} copy`) });
     app.selectedSeq = id;
     menu = null;

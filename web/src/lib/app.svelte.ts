@@ -2,6 +2,7 @@
 // sequence, step, zoom). Selecting a deck tab only changes the view (SPEC §7.2).
 
 import { applyTheme, resolveTheme } from './themes';
+import { uuid } from './secure';
 import type {
   Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
   Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, VlibView, When,
@@ -79,7 +80,7 @@ class AppState {
   /** Preferences dialog (clock source and MIDI input, theme). */
   prefsOpen = $state(false);
   /** Preferences tab shown when it opens (the clock chip opens the Clock tab). */
-  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'videos' | 'log'>('clock');
+  prefsTab = $state<'clock' | 'outputs' | 'appearance' | 'updates' | 'recording' | 'videos' | 'remote' | 'log'>('clock');
   /** In-app update state (SPEC §15) and whether its dialog is open. */
   update = $state<UpdateView | null>(null);
   updateOpen = $state(false);
@@ -89,6 +90,7 @@ class AppState {
     custom_themes: [],
     guide_lines: null,
     debug_log: false,
+    remote_ui: false,
     record_quantize: 1,
     record_latency_ms: 0,
   });
@@ -426,7 +428,7 @@ class AppState {
   newSequence() {
     const deck = this.viewDeck;
     if (!deck) return;
-    const id = crypto.randomUUID();
+    const id = uuid();
     this.edit({
       op: 'create_sequence',
       deck: deck.name,

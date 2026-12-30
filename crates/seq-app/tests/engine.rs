@@ -2225,7 +2225,7 @@ async fn theme_settings_are_saved_and_sent_to_every_ui() {
     let first = appearance(&mut a, |_| true).await;
     assert_eq!(
         first,
-        json!({"theme": null, "custom_themes": [], "guide_lines": null, "debug_log": false,
+        json!({"theme": null, "custom_themes": [], "guide_lines": null, "debug_log": false, "remote_ui": false,
             "record_quantize": 1, "record_latency_ms": 0})
     );
 
@@ -2292,6 +2292,17 @@ async fn theme_settings_are_saved_and_sent_to_every_ui() {
     send(&mut a, json!({"cmd": "set_debug_log", "on": false})).await;
     appearance(&mut b, |d| d["debug_log"] == false).await;
     assert!(!seq_app::settings::Settings::load(dir.path()).debug_log);
+    // Remote: saved and sent; the running server stays on 127.0.0.1 until the next start.
+    send(&mut a, json!({"cmd": "set_remote_ui", "on": true})).await;
+    appearance(&mut b, |d| d["remote_ui"] == true).await;
+    assert!(seq_app::settings::Settings::load(dir.path()).remote_ui);
+    let r: serde_json::Value = reqwest::get(format!("http://{ui}/api/remote"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"exposed": false, "urls": []}));
     app.shutdown().await;
 }
 

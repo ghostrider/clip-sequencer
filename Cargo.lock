@@ -3928,6 +3928,7 @@ dependencies = [
  "font8x8",
  "futures-util",
  "hound",
+ "if-addrs 0.16.0",
  "image",
  "log",
  "lut-core",

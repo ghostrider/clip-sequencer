@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import { app } from '../lib/app.svelte';
   import type { LogRecord } from '../lib/types';
+  import { copyText } from '../lib/secure';
 
   const ROW = 20; // px, fixed row height (see .log-row)
   const MARGIN = 20; // extra rows rendered above and below the viewport
@@ -64,16 +65,7 @@
 
   async function copyVisible() {
     const body = rows.map(line).join('\n');
-    try {
-      await navigator.clipboard.writeText(body);
-    } catch {
-      const t = document.createElement('textarea');
-      t.value = body;
-      document.body.appendChild(t);
-      t.select();
-      document.execCommand('copy');
-      t.remove();
-    }
+    if (!(await copyText(body))) return;
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }

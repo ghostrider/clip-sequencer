@@ -920,8 +920,14 @@ removes it in Resolume's plugin folder, so users don't copy files by hand.
 
 ### 12.2 Requests from other web pages
 
-The UI server answers only on `127.0.0.1`, but a web page open in the user's browser could still send requests to
-it (WebSockets and simple POSTs are not limited by the same-origin policy). Every request that carries an
+The UI server answers only on `127.0.0.1` unless **Preferences → Remote → Allow access from other computers** is on
+(`remote_ui` in the settings, decided 2026-12-30, off by default): then it listens on every interface (`0.0.0.0`) from
+the next start, without a password, and the Remote tab lists `http://<address>:<port>` for this computer's IPv4
+addresses (`/api/remote`: `exposed` now, `urls`). The desktop window and `runtime.json` keep using `127.0.0.1`.
+Over plain http from another computer the page is not a secure context (no `crypto.randomUUID`, no
+`navigator.clipboard`), so the UI uses `web/src/lib/secure.ts` (`uuid`, `copyText`) instead. A web
+page open in the user's browser could still send requests to the server (WebSockets and simple POSTs are not limited
+by the same-origin policy). Every request that carries an
 `Origin` header whose host and port differ from the request's `Host` is refused (403). The app's own pages are
 same-origin; the FFGL plugin and command-line tools send no `Origin`.
 

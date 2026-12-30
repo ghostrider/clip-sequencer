@@ -1,6 +1,7 @@
 // Tagging in the Decks tab (SPEC §16, §17): edits of a library entry's sections and markers. Pure functions on
 // entry beats; the tab turns playhead and pointer positions into beats and saves the result (`library_save`).
 
+import { uuid } from './secure';
 import type { DeckSource, DeckState, LibraryEntry, LibraryMarker, LibrarySection, LibrarySource, SectionLabel } from './types';
 
 export const LABELS: SectionLabel[] = ['intro', 'main', 'groove', 'break', 'build', 'outro'];
@@ -159,7 +160,7 @@ export function newEntry(d: DeckState, source: DeckSource, offset: number): Libr
   const sources: LibrarySource[] =
     source === 'stagelinq' && d.trackKey ? [{ kind: 'engine', uri: d.trackKey, beat_offset: offset }] : [];
   return {
-    version: 1, id: crypto.randomUUID(), title, artist, duration_s: d.lengthS || 0, grid: null, sources,
+    version: 1, id: uuid(), title, artist, duration_s: d.lengthS || 0, grid: null, sources,
     sections: [], markers: [], status: 'draft', notes: '',
   };
 }

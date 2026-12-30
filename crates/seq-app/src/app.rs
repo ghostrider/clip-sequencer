@@ -400,6 +400,7 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
                 )),
                 rest,
                 ui_port: bound.port(),
+                ui_remote: bound.ip().is_unspecified(),
                 shell: cfg.shell.clone(),
                 quit: cfg.quit.clone(),
                 data_dir: data_dir.clone(),
@@ -444,7 +445,11 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
         None => None,
     };
 
-    let runtime_file = ui_addr.map(|addr| {
+    let runtime_file = ui_addr.map(|mut addr| {
+        // Read by the FFGL plugin on this computer: 127.0.0.1 also when the UI is open to others.
+        if addr.ip().is_unspecified() {
+            addr.set_ip(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        }
         let path = data_dir.join("runtime.json");
         if let Err(e) = write_runtime_file(&path, addr) {
             log::warn!("{}: {e}", path.display());

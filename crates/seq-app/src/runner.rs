@@ -122,7 +122,12 @@ pub async fn run(
 
     // 2. UI server.
     report(&progress, 2, "Starting UI server", false);
-    let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    // Preferences → Remote: every interface (other computers can open the UI), else only this computer.
+    let ip = std::net::IpAddr::V4(if settings.remote_ui {
+        std::net::Ipv4Addr::UNSPECIFIED
+    } else {
+        std::net::Ipv4Addr::LOCALHOST
+    });
     let (listener, requested) = match bind_ui(ip, config.ui_port, config.strict_port).await? {
         UiBind::Bound {
             listener,
@@ -266,11 +271,23 @@ pub async fn run(
         wait_for(&mut ready, STEP_LIMIT, |r| *r).await;
     }
 
-    let ui_url = format!(
-        "http://{}",
-        app.ui_addr
-            .expect("the UI server was started with a listener")
-    );
+    // This computer opens the UI on 127.0.0.1 also when it listens on every interface (Preferences → Remote).
+    let mut ui_addr = app
+        .ui_addr
+        .expect("the UI server was started with a listener");
+    if ui_addr.ip().is_unspecified() {
+        ui_addr.set_ip(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        let urls = crate::server::remote_urls(ui_addr.port());
+        log::info!(
+            "UI open to other computers (Preferences → Remote): {}",
+            if urls.is_empty() {
+                "no network address yet".to_owned()
+            } else {
+                urls.join(", ")
+            }
+        );
+    }
+    let ui_url = format!("http://{ui_addr}");
     report(&progress, STEPS, "Ready", false);
 
     // In-app update (SPEC §15): report ok to the helper (before anything can save a sequence file), then the

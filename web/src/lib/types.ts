@@ -382,6 +382,7 @@ export type Command =
   | { cmd: 'cancel_cue' }
   | { cmd: 'set_guide_lines'; every: number | null }
   | { cmd: 'set_debug_log'; on: boolean }
+  | { cmd: 'set_remote_ui'; on: boolean }
   | { cmd: 'set_record_options'; quantize: number; latency_ms: number }
   | { cmd: 'set_record_scope'; scope: RecordScope }
   | { cmd: 'check_update' }
@@ -730,6 +731,8 @@ export interface Appearance {
   guide_lines: number | null;
   /** Preferences → Log debug messages. */
   debug_log: boolean;
+  /** Preferences → Remote: the UI answers other computers too (saved; applies at the next start). */
+  remote_ui: boolean;
   /** Recording: quantize in sixteenths (1, 2, 4) and latency offset in ms (SPEC §7.9). */
   record_quantize: number;
   record_latency_ms: number;
