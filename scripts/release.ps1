@@ -46,7 +46,7 @@ $pack = Join-Path release 'pack'
 $stage = Join-Path $pack 'clip-sequencer'
 Remove-Item $pack -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $stage | Out-Null
-Copy-Item release\seq-app.exe, release\seq-app-cli.exe, README.md, LICENSE, THIRD_PARTY_LICENSES.md, OFL.txt $stage
+Copy-Item release\seq-app.exe, release\seq-app-cli.exe, scripts\open-firewall.cmd, README.md, LICENSE, THIRD_PARTY_LICENSES.md, OFL.txt $stage
 if (Test-Path CHANGELOG.md) { Copy-Item CHANGELOG.md $stage }
 # The plugin next to the app: seq-app finds it at <exe folder>\ffgl\SeqView.dll (File > Install FFGL plugin...).
 New-Item -ItemType Directory (Join-Path $stage 'ffgl') | Out-Null
