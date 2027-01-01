@@ -50,6 +50,22 @@ Tags are stored in lower case. Hover over a tag on the left for ✎ (rename; ren
 them) and × (remove from every clip). Mark clips **Done** when you've tagged them, give them stars, and write
 notes.
 
+### Tags from names
+
+**From names…** (next to *Tags* on the left) suggests tags from the file and folder names:
+
+- **Artists**: Artlist files are named `…_By_<artist>_Artlist_…`, so each gets `artist:<name>`, and a folder named
+  like an artist (`thomas_gellert`) gives its clips the same tag.
+- **Sources**: `source:artlist`, and `source:resolume` for the packs under `3_Resolume Buy`.
+- **Packs**: `pack:<name>` for each Resolume pack.
+- **Words** from the titles and the other folder names (`glitch`, `neon`, `tunnel`); plurals are merged and filler
+  words left out.
+
+Tick the ones you want (**all** / **none** per group, a filter at the top) and click **Apply**. At first all
+artists, sources and packs are ticked, and the words found in at least 10 clips. Your choice is kept: new clips
+get the chosen tags after each scan, and tags that turn up later are marked *new* the next time you open it.
+Tags you added or removed by hand stay as they are.
+
 ## Into Resolume
 
 In the desktop app, drag cards from the grid onto a slot in Resolume, like files from Explorer. Several selected

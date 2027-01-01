@@ -53,7 +53,14 @@ CREATE TABLE IF NOT EXISTS auto_tags (
     source TEXT NOT NULL,
     PRIMARY KEY (clip, tag)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS name_tag_choices (
+    tag TEXT PRIMARY KEY,
+    chosen INTEGER NOT NULL
+) WITHOUT ROWID;
 "#;
+
+/// `auto_tags.source` of the tags from file and folder names (M37).
+pub const NAME_SOURCE: &str = "name";
 
 /// Version 2: how many screenshots a clip has (`shots`; every clip had 3 before), and `redo` (re-index asked for).
 const TO_V2: &str = "
@@ -262,6 +269,55 @@ pub fn clips_with(c: &Connection, tag: &str) -> rusqlite::Result<Vec<i64>> {
     rows.collect()
 }
 
+/// Every clip's id, folder and file name.
+pub fn names(c: &Connection) -> rusqlite::Result<Vec<(i64, String, String)>> {
+    let mut s = c.prepare("SELECT id, dir, name FROM clips")?;
+    let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
+}
+
+/// The user's choices of name tags: tag → chosen.
+pub fn name_choices(c: &Connection) -> rusqlite::Result<HashMap<String, bool>> {
+    let mut s = c.prepare("SELECT tag, chosen FROM name_tag_choices")?;
+    let rows = s.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0))
+    })?;
+    rows.collect()
+}
+
+pub fn set_name_choices(c: &Connection, choices: &[(String, bool)]) -> rusqlite::Result<()> {
+    let mut s = c.prepare_cached(
+        "INSERT INTO name_tag_choices (tag, chosen) VALUES (?1, ?2)
+         ON CONFLICT (tag) DO UPDATE SET chosen = excluded.chosen",
+    )?;
+    for (t, on) in choices {
+        s.execute(params![t, i64::from(*on)])?;
+    }
+    Ok(())
+}
+
+/// Replaces the name tags: each clip gets those of `per_clip` that are chosen. Returns how many clips have one.
+pub fn put_name_tags(
+    c: &Connection,
+    per_clip: &HashMap<i64, BTreeSet<String>>,
+    chosen: &HashMap<String, bool>,
+) -> rusqlite::Result<usize> {
+    c.execute("DELETE FROM auto_tags WHERE source = ?1", [NAME_SOURCE])?;
+    let mut s = c.prepare_cached(
+        "INSERT OR IGNORE INTO auto_tags (clip, tag, score, source) VALUES (?1, ?2, 1.0, ?3)",
+    )?;
+    let mut n = 0;
+    for (id, tags) in per_clip {
+        let mut any = false;
+        for t in tags.iter().filter(|t| chosen.get(*t) == Some(&true)) {
+            s.execute(params![id, t, NAME_SOURCE])?;
+            any = true;
+        }
+        n += usize::from(any);
+    }
+    Ok(n)
+}
+
 pub fn exists(c: &Connection, id: i64) -> rusqlite::Result<bool> {
     c.query_row("SELECT 1 FROM clips WHERE id = ?1", [id], |_| Ok(()))
         .optional()
@@ -334,5 +390,40 @@ mod tests {
         // Deleting a clip deletes its tags.
         c.execute("DELETE FROM clips WHERE id = ?1", [a]).unwrap();
         assert_eq!(clips_with(&c, "tunnel").unwrap(), [b]);
+    }
+
+    #[test]
+    fn name_tags_are_replaced_as_chosen_and_changes_by_hand_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = open(&dir.path().join("t.db")).unwrap();
+        let (a, b) = (clip(&c, "a.mov"), clip(&c, "b.mov"));
+        let per_clip: HashMap<i64, BTreeSet<String>> = [
+            (a, ["neon", "artist:x"].map(String::from).into()),
+            (b, ["neon", "tunnel"].map(String::from).into()),
+        ]
+        .into();
+        set_name_choices(
+            &c,
+            &[
+                ("neon".into(), true),
+                ("artist:x".into(), true),
+                ("tunnel".into(), false),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            put_name_tags(&c, &per_clip, &name_choices(&c).unwrap()).unwrap(),
+            2
+        );
+        set_tag(&c, &[a], "neon", false).unwrap(); // removed by hand
+        set_name_choices(&c, &[("tunnel".into(), true), ("artist:x".into(), false)]).unwrap();
+        put_name_tags(&c, &per_clip, &name_choices(&c).unwrap()).unwrap();
+        let all = clips(&c).unwrap();
+        assert!(
+            all[0].tags.is_empty(),
+            "neon stays removed, artist:x not chosen any more: {:?}",
+            all[0].tags
+        );
+        assert_eq!(all[1].tags, ["neon", "tunnel"]);
     }
 }

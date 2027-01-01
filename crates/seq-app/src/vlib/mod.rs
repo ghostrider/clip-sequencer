@@ -7,6 +7,7 @@
 //!   `rev` changes when the clip list does (the UI then fetches `GET /api/vlib/clips` again).
 
 mod db;
+pub mod name_tags;
 pub mod tags;
 mod tools;
 
@@ -105,6 +106,29 @@ pub struct VideoLibrary {
     shots: AtomicU32,
     /// One 960 px screenshot at a time.
     large: Mutex<()>,
+}
+
+/// A tag the names suggest, as the UI gets it (`GET /api/vlib/name-tags`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NameTagView {
+    pub tag: String,
+    pub kind: name_tags::Kind,
+    pub clips: usize,
+    pub chosen: bool,
+    /// Not reviewed yet: `chosen` is the default.
+    pub new: bool,
+}
+
+/// Before the user chose: artists, sources and packs on, words from [`name_tags::WORD_MIN_CLIPS`] clips on.
+fn default_choice(s: &name_tags::Suggestion) -> bool {
+    s.kind != name_tags::Kind::Word || s.clips >= name_tags::WORD_MIN_CLIPS
+}
+
+/// Analyses the names again and stores the chosen tags (inside the caller's transaction).
+fn put_name_tags(c: &Connection) -> rusqlite::Result<usize> {
+    let names = db::names(c)?;
+    let a = name_tags::analyse(names.iter().map(|(id, d, n)| (*id, d.as_str(), n.as_str())));
+    db::put_name_tags(c, &a.per_clip, &db::name_choices(c)?)
 }
 
 /// A file found by the walk.
@@ -491,6 +515,13 @@ impl VideoLibrary {
     }
 
     fn run_scan(&self) {
+        self.run_scan_inner();
+        if !self.cancel.load(Ordering::SeqCst) {
+            self.refresh_name_tags();
+        }
+    }
+
+    fn run_scan_inner(&self) {
         let started = Instant::now();
         self.set_scan(|s| {
             *s = ScanView {
@@ -901,6 +932,62 @@ impl VideoLibrary {
             .filter(|p| p.is_file())
             .collect();
         Ok((files, image))
+    }
+
+    // ---- Tags from names (M37, SPEC §19.1) ----
+
+    /// What the file and folder names suggest, each with the user's choice (or the default one, `new`).
+    pub fn name_tags(&self) -> Result<Vec<NameTagView>, String> {
+        let (names, choices) = self.with_db(|c| Ok((db::names(c)?, db::name_choices(c)?)))?;
+        let a = name_tags::analyse(names.iter().map(|(id, d, n)| (*id, d.as_str(), n.as_str())));
+        Ok(a.suggestions()
+            .into_iter()
+            .map(|s| {
+                let choice = choices.get(&s.tag).copied();
+                NameTagView {
+                    chosen: choice.unwrap_or_else(|| default_choice(&s)),
+                    new: choice.is_none(),
+                    tag: s.tag,
+                    kind: s.kind,
+                    clips: s.clips,
+                }
+            })
+            .collect())
+    }
+
+    /// Keeps the user's choices and puts the chosen tags on the clips (replacing the earlier name tags; tags added
+    /// or removed by hand stay). Returns how many clips have a name tag.
+    pub fn apply_name_tags(&self, choices: &[(String, bool)]) -> Result<usize, String> {
+        let choices: Vec<(String, bool)> = choices
+            .iter()
+            .filter_map(|(t, on)| tags::normalise(t).map(|t| (t, *on)))
+            .collect();
+        let n = self.with_db(|c| {
+            let tx = c.transaction()?;
+            db::set_name_choices(&tx, &choices)?;
+            let n = put_name_tags(&tx)?;
+            tx.commit()?;
+            Ok(n)
+        })?;
+        self.bump(true);
+        Ok(n)
+    }
+
+    /// After a scan: new and renamed clips get the tags chosen before (tags not reviewed yet wait for the user).
+    fn refresh_name_tags(&self) {
+        let r = self.with_db(|c| {
+            if db::name_choices(c)?.is_empty() {
+                return Ok(None);
+            }
+            let tx = c.transaction()?;
+            let n = put_name_tags(&tx)?;
+            tx.commit()?;
+            Ok(Some(n))
+        });
+        if let Ok(Some(n)) = r {
+            log::info!("video library: name tags on {n} clips");
+            self.touch(true);
+        }
     }
 
     // ---- Tags and annotations ----

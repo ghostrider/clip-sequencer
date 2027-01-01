@@ -192,6 +192,7 @@ pub fn router(ctx: ServerCtx) -> Router {
         .route("/api/library/waveform", get(library_waveform))
         .route("/api/library/align", get(library_align))
         .route("/api/vlib/clips", get(vlib_clips))
+        .route("/api/vlib/name-tags", get(vlib_name_tags))
         .route("/vlib/thumb/{id}/{file}", get(vlib_thumb))
         .route("/thumbs/clip/{file}", get(clip_thumb))
         .route("/thumbs/seq/{file}", get(seq_thumb))
@@ -581,6 +582,10 @@ enum ClientMsg {
     },
     /// Preferences: read every clip again and make its screenshots anew.
     VlibReindex,
+    /// Tags from names (M37): the user's choices; the chosen tags go on the clips.
+    VlibApplyNameTags {
+        choices: Vec<NameTagChoice>,
+    },
     /// Console tab opened: snapshot, then live records (M12 E).
     LogSubscribe,
     LogUnsubscribe,
@@ -965,7 +970,8 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::VlibDrag { .. }
                         | ClientMsg::VlibSetFfmpeg { .. }
                         | ClientMsg::VlibSetShots { .. }
-                        | ClientMsg::VlibReindex),
+                        | ClientMsg::VlibReindex
+                        | ClientMsg::VlibApplyNameTags { .. }),
                     ) => {
                         vlib_command(&ctx, cmd);
                         continue;
@@ -1427,6 +1433,12 @@ fn vlib_command(ctx: &ServerCtx, cmd: ClientMsg) {
             ClientMsg::VlibReindex => lib
                 .reindex()
                 .map(|n| Some(format!("Video Library: indexing {n} clips again"))),
+            ClientMsg::VlibApplyNameTags { choices } => {
+                let choices: Vec<(String, bool)> =
+                    choices.into_iter().map(|c| (c.tag, c.chosen)).collect();
+                lib.apply_name_tags(&choices)
+                    .map(|n| Some(format!("Video Library: tags from names on {n} clips")))
+            }
             _ => Ok(None),
         };
         match r {
@@ -1479,6 +1491,26 @@ async fn vlib_clips(State(ctx): State<ServerCtx>) -> Response {
         )
             .into_response(),
         Ok((_, Err(e))) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NameTagChoice {
+    tag: String,
+    chosen: bool,
+}
+
+/// What the file and folder names suggest (M37), with the user's choices.
+async fn vlib_name_tags(State(ctx): State<ServerCtx>) -> Response {
+    let lib = ctx.vlib.clone();
+    match tokio::task::spawn_blocking(move || lib.name_tags()).await {
+        Ok(Ok(tags)) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(json!({ "tags": tags })),
+        )
+            .into_response(),
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -1842,6 +1874,7 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::VlibSetFfmpeg { .. }
         | ClientMsg::VlibSetShots { .. }
         | ClientMsg::VlibReindex
+        | ClientMsg::VlibApplyNameTags { .. }
         | ClientMsg::VlibPickFolder => return,
     };
     let _ = ctx.commands.send(engine_cmd);

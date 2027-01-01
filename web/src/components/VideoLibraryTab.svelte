@@ -6,6 +6,7 @@
   import { app } from '../lib/app.svelte';
   import type { VlibClip } from '../lib/types';
   import { copyText } from '../lib/secure';
+  import NameTagsDialog from './NameTagsDialog.svelte';
   import {
     LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, middleShot,
     parseTags, resLabel, scanProgress, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
@@ -227,6 +228,7 @@
   const progress = $derived(scanProgress(v?.scan));
 
   // ---- Tags ----
+  let nameTagsOpen = $state(false);
   let tagText = $state('');
   let tagEdit = $state<{ from: string; to: string } | null>(null);
   let confirmTagDelete = $state<string | null>(null);
@@ -396,7 +398,9 @@
     </div>
 
     <div class="block grow">
-      <h3>Tags <span class="hint-inline">click: must have · Alt+click: must not</span></h3>
+      <h3>Tags <span class="hint-inline">click: must have · Alt+click: must not</span>
+        <button class="mini" style="margin-left:auto" disabled={!clips.length} onclick={() => (nameTagsOpen = true)}
+          title="Tags from the file and folder names: artists, sources, packs, words. You choose which">From names…</button></h3>
       <div class="tags">
         {#each allTags as [t, n] (t)}
           {#if tagEdit?.from === t}
@@ -583,6 +587,8 @@
   </aside>
 </section>
 
+{#if nameTagsOpen}<NameTagsDialog onclose={() => (nameTagsOpen = false)} />{/if}
+
 <style>
   .vlib { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 290px 1fr 330px; }
   .side, .inspector { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 0; overflow: auto; background: var(--panel); }
@@ -590,7 +596,7 @@
   .inspector { border-left: 1px solid var(--line-soft); }
   .list-head { display: flex; align-items: baseline; gap: 8px; }
   h2 { margin: 0; font-size: 15px; color: var(--text); font-family: var(--font-head); text-transform: var(--head-case); letter-spacing: var(--label-ls); }
-  h3 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  h3 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 6px; }
   h4 { margin: 0 0 4px; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: var(--label-ls); }
   .count, .n, .faint, .hint-inline { color: var(--faint); font-size: 12px; }
   .hint-inline { font-weight: 400; font-size: 11px; }
