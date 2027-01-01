@@ -4,13 +4,13 @@
 import { applyTheme, resolveTheme } from './themes';
 import { uuid } from './secure';
 import type {
-  Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PendingView,
+  Appearance, ClipRef, ClipView, Command, CueAt, DeckMixer, DeckPosition, LibraryView, DecksView, ClockOutView, DeckView, EditOp, FfglStatus, Lane, LogRecord, LogStats, LutsView, PatternDo, PatternView, PendingView,
   Repeat, RunView, RuntimeState, SequenceView, Start, Step, StructureState, UpdateView, Uuid, VersionInfo, VlibView, When,
 } from './types';
 
 /** Top-level tabs, in the bar's order: Ctrl+1 Sequencer, Ctrl+2 Video Library, Ctrl+3 LUTs, Ctrl+4 Decks,
- * Ctrl+5 Audio Library, Ctrl+6 Stems, Ctrl+7 Console. */
-export type MainTab = 'sequencer' | 'console' | 'luts' | 'stems' | 'decks' | 'library' | 'video';
+ * Ctrl+5 Audio Library, Ctrl+6 Stems, Ctrl+7 Console; Patterns (second in the bar) has Ctrl+8. */
+export type MainTab = 'sequencer' | 'patterns' | 'console' | 'luts' | 'stems' | 'decks' | 'library' | 'video';
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
@@ -41,6 +41,9 @@ export const SIXTEENTHS_PER_BAR = 16;
 export const TICKS_PER_SIXTEENTH = 6;
 /** Default resize snap: an eighth (Shift while dragging snaps to sixteenths). */
 export const SNAP_SIXTEENTHS = 2;
+/** Patterns (SPEC §20): the placeholders of a bank, and the lengths in bars. */
+export const PLACEHOLDERS = ['A', 'B', 'C', 'D'];
+export const PATTERN_BARS = [1, 2, 4, 8, 16];
 
 /** Identifies a deck tab: its position (deck names need not be unique), or the name of an orphaned deck. */
 export function deckKey(d: DeckView): string {
@@ -106,6 +109,8 @@ class AppState {
   /** Deck tab being shown (see `deckKey`); `null` = follow the live deck. */
   viewDeckKey = $state<string | null>(null);
   selectedSeq = $state<Uuid | null>(null);
+  /** Pattern chosen in the Patterns tab (see `shownPattern`). */
+  selectedPattern = $state<Uuid | null>(null);
   selectedStep = $state<{ lane: number; index: number } | null>(null);
   /**
    * Shift+click (SPEC §9.3): the other end (`to`) of a run of adjacent steps in the selected step's lane. It counts
@@ -196,8 +201,14 @@ class AppState {
     if (this.runtime?.clock.source !== 'decks') this.send({ cmd: 'set_clock_source', source: 'decks' });
   }
 
+  /** A timeline edit: of a pattern if the sequence is one (SPEC §20), else of the sequence file. */
   edit(op: EditOp) {
-    this.send({ cmd: 'edit', op });
+    if ('seq' in op && this.patterns.some((p) => p.view.sequence.id === op.seq)) this.pattern({ do: 'edit', op });
+    else this.send({ cmd: 'edit', op });
+  }
+
+  pattern(d: PatternDo) {
+    this.send({ cmd: 'pattern', ...d });
   }
 
   /** The FFGL plugin hint: only when this build bundles the plugin (a release), and only when it is missing
@@ -251,6 +262,8 @@ class AppState {
     this.errorsSeen = this.logStats.errors;
     const wasConsole = this.tab === 'console';
     const wasDecks = this.tab === 'decks';
+    // The timeline's selection belongs to the sequence or the pattern shown.
+    if (tab === 'patterns' || this.tab === 'patterns') this.clearSelection();
     this.tab = tab;
     if (tab === 'console') this.send({ cmd: 'log_subscribe' });
     else if (wasConsole) this.send({ cmd: 'log_unsubscribe' });
@@ -278,7 +291,48 @@ class AppState {
     return this.structure?.decks ?? [];
   }
 
+  get patterns(): PatternView[] {
+    return this.structure?.patterns?.patterns ?? [];
+  }
+
+  /** The pattern shown in the Patterns tab: the chosen one, else the one that plays, else the first. */
+  get shownPattern(): PatternView | null {
+    const all = this.patterns;
+    return (
+      all.find((p) => p.view.sequence.id === this.selectedPattern) ??
+      all.find((p) => this.run(p.view.sequence.id)) ??
+      all[0] ??
+      null
+    );
+  }
+
+  /** 0-based bank of a layer. */
+  bank(layer: string): number {
+    return this.structure?.patterns?.banks[layer] ?? 0;
+  }
+
+  /** A pad (SPEC §20): shows the pattern and plays it from the next bar; a waiting one is cancelled. */
+  tapPattern(id: Uuid) {
+    this.showPattern(id);
+    this.pattern({ do: 'start', id });
+  }
+
+  showPattern(id: Uuid) {
+    if (this.shownPattern?.view.sequence.id !== id) this.clearSelection();
+    this.selectedPattern = id;
+  }
+
+  clearSelection() {
+    this.selectedStep = null;
+    this.selectedRange = null;
+    this.selectedLane = null;
+    this.selectedSection = null;
+    this.relinking = false;
+  }
+
   get viewDeck(): DeckView | null {
+    // Patterns play on the live deck.
+    if (this.tab === 'patterns') return this.decks.find((d) => d.live) ?? null;
     const key = this.viewDeckKey;
     return (
       (key !== null ? this.decks.find((d) => deckKey(d) === key) : undefined) ??
@@ -308,13 +362,15 @@ class AppState {
     return true;
   }
 
-  /** Ctrl+V: adds the copied steps at the end of the selected step's lane (or the selected lane) and selects them. */
+  /** Ctrl+V: adds the copied steps at the end of the selected step's lane (or the selected lane) and selects them;
+   *  in a pattern after the selected steps, since its end is fixed (SPEC §20). */
   pasteSteps(view: SequenceView): boolean {
     const lane = this.selectedStep?.lane ?? this.selectedLane;
     const steps = this.stepClipboard;
     const target = lane == null ? undefined : view.sequence.lanes[lane];
     if (lane == null || !target || !steps?.length) return false;
-    const index = target.steps.length;
+    const sel = this.stepSelection;
+    const index = this.tab === 'patterns' && sel ? sel.to + 1 : target.steps.length;
     this.edit({ op: 'insert_steps', seq: view.sequence.id, lane, index, steps });
     this.selectedStep = { lane, index };
     this.selectedRange = { lane, anchor: index, to: index + steps.length - 1 };
@@ -323,6 +379,7 @@ class AppState {
   }
 
   get selected(): SequenceView | null {
+    if (this.tab === 'patterns') return this.shownPattern?.view ?? null;
     const deck = this.viewDeck;
     if (!deck) return null;
     return deck.sequences.find((s) => s.sequence.id === this.selectedSeq) ?? null;

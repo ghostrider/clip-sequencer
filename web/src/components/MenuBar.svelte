@@ -36,6 +36,7 @@
       label: 'View',
       items: [
         { label: 'Sequencer', hint: 'Ctrl+1', run: () => app.setTab('sequencer') },
+        { label: 'Patterns', hint: 'Ctrl+8', run: () => app.setTab('patterns') },
         { label: 'Video Library', hint: 'Ctrl+2', run: () => app.setTab('video') },
         { label: 'LUTs', hint: 'Ctrl+3', run: () => app.setTab('luts') },
         { label: 'Decks', hint: 'Ctrl+4', run: () => app.setTab('decks') },

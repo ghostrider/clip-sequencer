@@ -73,6 +73,27 @@
     ]
   },
   {
+    "title": "Patterns",
+    "items": [
+      {
+        "keys": "Click a pad",
+        "what": "Play the pattern from the next bar, in place of the one that plays (waiting: cancel)"
+      },
+      {
+        "keys": "Space",
+        "what": "Play / stop the shown pattern"
+      },
+      {
+        "keys": "Ctrl+V",
+        "what": "Paste the copied blocks after the selected one"
+      },
+      {
+        "keys": "R",
+        "what": "Insert a one-beat rest after the selected block"
+      }
+    ]
+  },
+  {
     "title": "Decks tab",
     "items": [
       {
@@ -158,8 +179,8 @@
     "title": "App",
     "items": [
       {
-        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5 / Ctrl+6 / Ctrl+7",
-        "what": "Sequencer / Video Library / LUTs / Decks / Audio Library / Stems (Experimental) / Console tab"
+        "keys": "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 / Ctrl+5 / Ctrl+6 / Ctrl+7 / Ctrl+8",
+        "what": "Sequencer / Video Library / LUTs / Decks / Audio Library / Stems (Experimental) / Console / Patterns tab"
       },
       {
         "keys": "Ctrl+,",

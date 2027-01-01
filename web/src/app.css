@@ -270,3 +270,28 @@ button.pill { cursor: pointer; font: inherit; }
 .step .resize.start { right: auto; left: 0; }
 .edge-marker { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--text-2); pointer-events: none; z-index: 4; }
 .edge-label { position: absolute; top: 2px; transform: translateX(-50%); background: var(--text-2); color: var(--bg); font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: var(--radius-sm); pointer-events: none; z-index: 4; white-space: nowrap; }
+
+/* Patterns tab (SPEC §20): the inspector's width like in the Sequencer; the lane head holds the layer's bank. */
+.pat-body { flex-wrap: nowrap; }
+.pat-body > .side { flex: 0 0 var(--right-w, 320px); max-width: none; min-width: 0; }
+.grid.pattern { --lane-head-w: 372px; --lane-h: 94px; flex: none; }
+.grid.pattern .lanehead { display: grid; grid-template-columns: auto 1fr 216px; grid-template-rows: auto 22px auto; gap: 4px 8px; align-content: center; cursor: pointer; }
+.grid.pattern .lanehead .row-between { display: contents; }
+.grid.pattern .layer-select, .grid.pattern .lane-fade { grid-column: 1 / 3; }
+.grid.pattern .lane-fade { grid-row: 3; }
+.grid.pattern .ms { grid-column: 1; grid-row: 2; }
+.grid.pattern .lane-sum { grid-column: 2; grid-row: 2; }
+.grid.pattern .lanehead > .bank { grid-column: 3; grid-row: 1 / 4; }
+.grid.pattern .layer-select { font-size: 13px; max-width: 124px; }
+.grid.pattern .step .name { font-size: 14px; font-weight: 600; }
+.lane-fade { max-width: 124px; font-size: 12px; color: var(--fade); }
+.bank { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.bank-nav { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.bank-btn { width: 34px; height: 26px; font-size: 16px; line-height: 1; cursor: pointer; background: var(--control); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.bank-btn:disabled { opacity: .4; cursor: default; }
+.bank-clips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.bank-clip { height: 42px; padding: 2px 4px; display: flex; align-items: flex-start; cursor: grab; background: var(--surface) center / cover; color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+.bank-clip b { font-size: 13px; line-height: 1.2; padding: 0 4px; background: color-mix(in srgb, var(--bg) 80%, transparent); border-radius: var(--radius-sm); }
+.pattern-beyond { position: absolute; top: 0; bottom: 0; right: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--bg) 70%, transparent); border-left: 2px solid var(--line-strong); }
+.mode-switch.ph { align-self: flex-start; }
+.mode-switch.ph button { font-size: 14px; padding: 5px 12px; }

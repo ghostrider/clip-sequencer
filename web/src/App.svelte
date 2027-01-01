@@ -20,6 +20,7 @@
   import DecksTab from './components/DecksTab.svelte';
   import LibraryTab from './components/LibraryTab.svelte';
   import VideoLibraryTab from './components/VideoLibraryTab.svelte';
+  import PatternsTab from './components/PatternsTab.svelte';
   import Splitter from './components/Splitter.svelte';
 
   // Panel widths of the Sequencer tab (drag the handles; remembered in this browser / window).
@@ -57,9 +58,9 @@
         return;
       }
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['1', '2', '3', '4', '5', '6', '7', '8'].includes(e.key)) {
       e.preventDefault();
-      app.setTab(({ '1': 'sequencer', '2': 'video', '3': 'luts', '4': 'decks', '5': 'library', '6': 'stems', '7': 'console' } as const)[e.key as '1']);
+      app.setTab(({ '1': 'sequencer', '2': 'video', '3': 'luts', '4': 'decks', '5': 'library', '6': 'stems', '7': 'console', '8': 'patterns' } as const)[e.key as '1']);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
@@ -68,7 +69,8 @@
       return;
     }
     if (app.prefsOpen || app.dialog) return; // dialogs handle their own keys
-    if (app.tab !== 'sequencer') return; // editor shortcuts only in the editor
+    const patterns = app.tab === 'patterns';
+    if (app.tab !== 'sequencer' && !patterns) return; // editor shortcuts only in the editors
     const t = e.target as HTMLElement;
     if (t.closest('input, select, textarea, [contenteditable]')) return;
     if (t.closest('[role="menubar"]')) return; // Space/Enter/arrows belong to the menu bar
@@ -76,18 +78,15 @@
     const deck = app.viewDeck;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
-      app.send({ cmd: e.shiftKey ? 'redo' : 'undo' });
+      if (patterns) app.pattern({ do: e.shiftKey ? 'redo' : 'undo' });
+      else app.send({ cmd: e.shiftKey ? 'redo' : 'undo' });
       return;
     }
     if (e.key === 'Escape') {
-      app.selectedStep = null;
-      app.selectedRange = null;
-      app.selectedLane = null;
-      app.selectedSection = null;
-      app.relinking = false;
+      app.clearSelection();
       return;
     }
-    if (view && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'm') {
+    if (view && !patterns && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'm') {
       e.preventDefault();
       app.addSectionHere(view); // SPEC §9.3
       return;
@@ -100,6 +99,12 @@
     }
     if (e.key === ' ' && view && deck) {
       e.preventDefault();
+      if (patterns) {
+        // Plays the shown pattern from the next bar, or stops it (SPEC §20).
+        if (app.run(view.sequence.id)) app.pattern({ do: 'stop' });
+        else app.tapPattern(view.sequence.id);
+        return;
+      }
       if (e.shiftKey) app.cue(view, deck); // SPEC §3.3
       else app.toggle(view, deck);
       return;
@@ -130,7 +135,7 @@
       const step = view.sequence.lanes[sel.lane]?.steps[sel.index];
       if (step) app.edit({ op: 'set_step_tie', seq: view.sequence.id, lane: sel.lane, index: sel.index, tie: !step.tie });
     } else if (e.key.toLowerCase() === 'r') {
-      app.edit({ op: 'insert_step', seq: view.sequence.id, lane: sel.lane, index: sel.index + 1, step: { clip: null, length: 16 } });
+      app.edit({ op: 'insert_step', seq: view.sequence.id, lane: sel.lane, index: sel.index + 1, step: { clip: null, length: patterns ? 4 : 16 } });
       app.selectedStep = { lane: sel.lane, index: sel.index + 1 };
     }
   }
@@ -148,6 +153,12 @@
   {/if}
   {#if app.tab === 'console'}
     <Console />
+  {:else if app.tab === 'patterns'}
+    <div class="body pat-body" style:--right-w="{widths.right}px">
+      <PatternsTab />
+      <Splitter bind:width={widths.right} side="right" label="Resize the inspector" {...PANELS.right} />
+      <SidePanel />
+    </div>
   {:else if app.tab === 'luts'}
     <LutTab />
   {:else if app.tab === 'stems'}

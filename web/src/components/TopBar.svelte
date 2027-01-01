@@ -8,6 +8,8 @@
   <div class="tabs view-tabs" role="tablist" aria-label="View">
     <button class="tab" role="tab" aria-selected={app.tab === 'sequencer'} title="Ctrl+1"
       onclick={() => app.setTab('sequencer')}>Sequencer</button>
+    <button class="tab" role="tab" aria-selected={app.tab === 'patterns'} title="Rhythms over several layers, played from banks of four slots · Ctrl+8"
+      onclick={() => app.setTab('patterns')}>Patterns</button>
     <button class="tab" role="tab" aria-selected={app.tab === 'video'} title="Video clips in your library folders: screenshots, tags, search, drag into Resolume · Ctrl+2"
       onclick={() => app.setTab('video')}>Video Library</button>
     <button class="tab" role="tab" aria-selected={app.tab === 'luts'} title="Colour LUTs for Resolume's LUT effect · Ctrl+3"

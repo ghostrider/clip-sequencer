@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { app, SIXTEENTHS_PER_BAR, SNAP_SIXTEENTHS, TICKS_PER_SIXTEENTH, formatLength, layerLabel, isRest, isSlotLane, whenLabel, whenWarning } from '../lib/app.svelte';
-  import type { DeckView, Lane, SequenceView, Step, LaneEnd, StepResolution } from '../lib/types';
-  import { fadeLabel, fadeLength, fadeWarnings, stepFade } from '../lib/fade';
+  import { app, PLACEHOLDERS, SIXTEENTHS_PER_BAR, SNAP_SIXTEENTHS, TICKS_PER_SIXTEENTH, formatLength, layerLabel, isRest, isSlotLane, whenLabel, whenWarning } from '../lib/app.svelte';
+  import type { DeckView, Lane, PatternView, SequenceView, Step, LaneEnd, StepResolution } from '../lib/types';
+  import { FADE_LENGTHS, fadeLabel, fadeLength, fadeWarnings, stepFade } from '../lib/fade';
 
-  let { view, deck }: { view: SequenceView; deck: DeckView } = $props();
+  /** `pattern`: the view is a pattern's (SPEC §20): placeholders A–D with their bank, a fixed length. */
+  let { view, deck, pattern = null }: { view: SequenceView; deck: DeckView; pattern?: PatternView | null } = $props();
+  let patternEnd = $derived(pattern ? pattern.bars * SIXTEENTHS_PER_BAR : 0);
+  let bankCount = $derived(app.structure?.patterns?.bank_count ?? 0);
 
   let seq = $derived(view.sequence);
   let run = $derived(app.run(seq.id));
@@ -26,6 +29,7 @@
 
   let totalSixteenths = $derived.by(() => {
     const longest = Math.max(0, ...seq.lanes.map((l, li) => l.steps.reduce((a, s, i) => a + len(li, i, s), 0)));
+    if (pattern) return Math.max(patternEnd, Math.ceil(longest / SIXTEENTHS_PER_BAR) * SIXTEENTHS_PER_BAR);
     // Sections beyond the end stay visible (SPEC §6: changing lanes never moves or deletes them).
     const lastSection = Math.max(0, ...(seq.sections ?? []).map((s) => s.at + 1));
     const bars = Math.max(4, Math.ceil(Math.max(longest, lastSection) / SIXTEENTHS_PER_BAR) + 1);
@@ -99,6 +103,10 @@
 
   function stepLabel(step: Step, r: StepResolution | undefined): string {
     const c = app.clip(r?.clip_id);
+    if (pattern && step.column != null) {
+      const p = PLACEHOLDERS[step.column - 1] ?? '?';
+      return r?.state === 'empty' ? `${p} · empty` : c?.name ? `${p} · ${c.name}` : p;
+    }
     if (step.column != null) {
       // Slot lane step (SPEC §4.5): the column and what it holds now.
       if (r?.state === 'empty') return `col ${step.column} · empty`;
@@ -136,7 +144,7 @@
     e.preventDefault();
     const index = indexAt(e.currentTarget as HTMLElement, e.clientX, seq.lanes[lane].steps, lane);
     const step: Step = isSlotLane(seq.lanes[lane])
-      ? { column: Number(e.dataTransfer?.getData('application/x-seq-column')), length: SIXTEENTHS_PER_BAR }
+      ? { column: Number(e.dataTransfer?.getData('application/x-seq-column')), length: pattern ? 4 : SIXTEENTHS_PER_BAR }
       : { clip: JSON.parse(data), length: SIXTEENTHS_PER_BAR };
     app.edit({ op: 'insert_step', seq: seq.id, lane, index, step });
     app.selectedStep = { lane, index };
@@ -224,6 +232,7 @@
   /** The click after a lane drag doesn't select the lane. */
   let laneDragged = false;
   function laneDown(e: PointerEvent, li: number) {
+    if (pattern) return; // its lanes are in the order of Resolume's layers
     if (e.button !== 0 || (e.target as HTMLElement).closest('select, button, input')) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     laneDrag = { from: li, to: li, startY: e.clientY, active: false };
@@ -276,6 +285,37 @@
       : lane.steps.some((s) => s.transition) ? (full ? "steps' own fades" : '↗ steps') : '';
     if (full) return `${mode} lane · ${end}${fade ? ` · ${fade}` : ''} · click for the lane settings`;
     return [mode, end.split(' ')[0].toLowerCase(), fade].filter(Boolean).join(' · ');
+  }
+
+  // ---- patterns: the bank in the lane head (SPEC §20) ----
+
+  /** The four clips of a lane's bank. */
+  function bankClips(lane: Lane) {
+    const first = app.bank(lane.layer) * PLACEHOLDERS.length;
+    const layer = app.laneLayers.find((l) => l.name === lane.layer);
+    return PLACEHOLDERS.map((key, i) => ({ key, column: i + 1, clip: layer?.clips.find((c) => c.column === first + i + 1) ?? null }));
+  }
+  function setBank(layer: string, by: number) {
+    const bank = app.bank(layer) + by;
+    if (bank >= 0 && bank < bankCount) app.pattern({ do: 'set_bank', layer, bank });
+  }
+  function bankDrag(e: DragEvent, column: number) {
+    e.dataTransfer?.setData('application/x-seq-clip', '{}');
+    e.dataTransfer?.setData('application/x-seq-column', String(column));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+  }
+  /** A click on A–D: the selected block of this lane gets it, else a beat of it goes to the lane's end. */
+  function bankPick(li: number, column: number) {
+    const sel = app.selectedStep;
+    if (sel?.lane === li) {
+      app.edit({ op: 'set_step_column', seq: seq.id, lane: li, index: sel.index, column });
+      return;
+    }
+    app.edit({ op: 'insert_step', seq: seq.id, lane: li, index: seq.lanes[li].steps.length, step: { column, length: 4 } });
+  }
+  function setLaneFade(li: number, value: string) {
+    const old = seq.lanes[li].transition;
+    app.edit({ op: 'set_lane_transition', seq: seq.id, lane: li, transition: value === '' ? null : { ...old, length: Number(value) } });
   }
 
   let bpm = $derived(app.runtime?.clock.bpm ?? 120);
@@ -333,7 +373,7 @@
   ];
 </script>
 
-<div class="grid" onwheel={onWheel}>
+<div class="grid" class:pattern={!!pattern} onwheel={onWheel}>
   <div class="grid-inner" style:min-width={`calc(var(--lane-head-w) + ${totalSixteenths * zoom}px)`}>
     <div class="lanehead-col">
       <div class="ruler-spacer">bar.beat</div>
@@ -346,7 +386,7 @@
         <div class="lanehead" class:bad={res && res.layer !== 'ok'} class:selected={app.selectedLane === li && !app.selectedStep}
           class:lane-dragged={laneDrag?.active && laneDrag.from === li}
           class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
-          role="button" tabindex="-1" title="Click: lane settings in the inspector · drag up or down: move the lane"
+          role="button" tabindex="-1" title={pattern ? "Click: this layer's settings in the inspector · the order is Resolume's" : 'Click: lane settings in the inspector · drag up or down: move the lane'}
           onpointerdown={(e) => laneDown(e, li)} onpointermove={laneMove} onpointerup={laneUp} onpointercancel={() => (laneDrag = null)}
           onclick={() => {
             if (laneDragged) {
@@ -364,7 +404,7 @@
                 <option value={lane.layer}>{lane.layer} (missing)</option>
               {/if}
               {#each app.laneLayers as l (l.id)}
-                <option value={l.name} disabled={l.ambiguous && l.name !== lane.layer}>
+                <option value={l.name} disabled={(l.ambiguous || (!!pattern && seq.lanes.some((o) => o.layer === l.name))) && l.name !== lane.layer}>
                   {l.ambiguous || l.name.includes('#') ? layerLabel(l) : l.name}
                 </option>
               {/each}
@@ -388,7 +428,35 @@
               </span>
             {/if}
           </div>
-          <span class="lane-info mono" title={laneSummary(lane, true)}>{laneSummary(lane, false)}</span>
+          {#if pattern}
+            <div class="bank" role="group" aria-label={`Bank of ${lane.layer}`}>
+              <div class="bank-nav">
+                <button class="bank-btn" aria-label="Previous bank" disabled={app.bank(lane.layer) === 0}
+                  onclick={(e) => { e.stopPropagation(); setBank(lane.layer, -1); }}>‹</button>
+                <span>Bank {app.bank(lane.layer) + 1}</span>
+                <button class="bank-btn" aria-label="Next bank" disabled={app.bank(lane.layer) + 1 >= bankCount}
+                  onclick={(e) => { e.stopPropagation(); setBank(lane.layer, 1); }}>›</button>
+              </div>
+              <div class="bank-clips">
+                {#each bankClips(lane) as b (b.key)}
+                  {@const url = app.thumbUrl(b.clip)}
+                  <button class="bank-clip" draggable="true" title={`${b.key}: ${b.clip?.name || 'empty slot'} · drag into the timeline, or click: the selected block gets it (none selected: adds a beat)`}
+                    style:background-image={url ? `url(${url})` : null} ondragstart={(e) => bankDrag(e, b.column)}
+                    onclick={(e) => { e.stopPropagation(); bankPick(li, b.column); }}><b>{b.key}</b></button>
+                {/each}
+              </div>
+            </div>
+            <select class="pill-select lane-fade" aria-label={`Transition of ${lane.layer}`} title="Transition of this layer's blocks that have none of their own"
+              value={lane.transition ? String(lane.transition.length) : ''} onclick={(e) => e.stopPropagation()}
+              onchange={(e) => setLaneFade(li, (e.currentTarget as HTMLSelectElement).value)}>
+              <option value="">no transition</option>
+              {#each FADE_LENGTHS.includes(lane.transition?.length ?? 0) ? FADE_LENGTHS : [...FADE_LENGTHS, lane.transition?.length ?? 0] as n (n)}
+                <option value={String(n)}>{n === 0 ? 'cut' : `↗ ${fadeLength(n)}`}</option>
+              {/each}
+            </select>
+          {:else}
+            <span class="lane-info mono" title={laneSummary(lane, true)}>{laneSummary(lane, false)}</span>
+          {/if}
           <div class="lane-sum">
             {#if rlane?.silent}
               <span class="pill muted" title={rlane.mute ? 'Muted: counts, sends nothing' : 'Another lane is soloed'}>muted</span>
@@ -408,8 +476,8 @@
     </div>
 
     <div class="tracks">
-      <div class="ruler" role="presentation" oncontextmenu={(e) => rulerContext(e, null)}
-        title="Right-click: add a section here · M adds one at the playhead or the selected step">
+      <div class="ruler" role="presentation" oncontextmenu={(e) => !pattern && rulerContext(e, null)}
+        title={pattern ? 'Ctrl+wheel zooms' : 'Right-click: add a section here · M adds one at the playhead or the selected step'}>
         {#each Array(bars) as _, b (b)}
           <div class="bar" style:flex={`0 0 ${SIXTEENTHS_PER_BAR * zoom}px`}>
             <div class="num">{b + 1}</div>
@@ -523,11 +591,15 @@
           {#if dropAt?.lane === li && dropAt.index === lane.steps.length}<div class="slot drop-before" style:width="8px"></div>{/if}
           {#if lane.steps.length === 0 && dropAt?.lane !== li}
             <div class="hint" style="align-self:center;padding:0 10px">
-              {isSlotLane(lane) ? 'drop clips here: each step plays its column' : 'drop clips here'}
+              {pattern ? 'empty: this layer is left alone · drag A–D here or click one' : isSlotLane(lane) ? 'drop clips here: each step plays its column' : 'drop clips here'}
             </div>
           {/if}
         </div>
       {/each}
+      {#if pattern && totalSixteenths > patternEnd}
+        <!-- Kept, but not played at this length. -->
+        <div class="pattern-beyond" style:left={`${patternEnd * zoom}px`}></div>
+      {/if}
       {#if guideEvery}
         {#each Array(Math.floor(totalSixteenths / (guideEvery * SIXTEENTHS_PER_BAR))) as _, g (g)}
           {#if g > 0}<div class="guide-line" style:left={`${g * guideEvery * SIXTEENTHS_PER_BAR * zoom}px`}></div>{/if}

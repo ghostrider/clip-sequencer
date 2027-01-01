@@ -177,7 +177,40 @@ export interface StructureState {
   seq_prefix: string;
   /** Resolume's LUT effects: composition, layers, live deck's clips (SPEC §14). */
   lut_effects: LutEffect[];
+  /** Patterns (SPEC §20). */
+  patterns: PatternsView;
 }
+
+/** Patterns: rhythms with the placeholders A–D (columns 1–4 of a layer's bank) over several layers. */
+export interface PatternsView {
+  patterns: PatternView[];
+  /** 0-based bank per layer name; missing = 0. */
+  banks: Record<string, number>;
+  bank_count: number;
+  can_undo: boolean;
+  can_redo: boolean;
+  error: string | null;
+}
+
+export interface PatternView {
+  bars: number;
+  view: SequenceView;
+}
+
+export type PatternDo =
+  | { do: 'start'; id: Uuid }
+  | { do: 'stop' }
+  | { do: 'new'; id: Uuid; name: string; layer: string }
+  | { do: 'duplicate'; id: Uuid; new: Uuid }
+  | { do: 'delete'; id: Uuid }
+  | { do: 'set_bars'; id: Uuid; bars: number }
+  | { do: 'add_lane'; id: Uuid; layer: string }
+  | { do: 'set_bank'; layer: string; bank: number }
+  | { do: 'edit'; op: EditOp }
+  | { do: 'to_sequence'; id: Uuid; new: Uuid }
+  | { do: 'starter_set' }
+  | { do: 'undo' }
+  | { do: 'redo' };
 
 // ---- LUTs (SPEC §14; crates/lut-core, crates/seq-app/src/luts.rs) ----
 
@@ -380,6 +413,7 @@ export type Command =
   | { cmd: 'start'; seq: Uuid }
   | ({ cmd: 'cue'; seq: Uuid } & CueAt)
   | { cmd: 'cancel_cue' }
+  | ({ cmd: 'pattern' } & PatternDo)
   | { cmd: 'set_guide_lines'; every: number | null }
   | { cmd: 'set_debug_log'; on: boolean }
   | { cmd: 'set_remote_ui'; on: boolean }

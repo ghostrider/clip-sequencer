@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { app, formatLength, layerLabel, isSlotLane, whenWarning } from '../lib/app.svelte';
+  import { app, PLACEHOLDERS, formatLength, layerLabel, isSlotLane, whenWarning } from '../lib/app.svelte';
   import type { Choice, ClipView, LaneEnd, LaneMode, LayerView, StepResolution, Transition, When } from '../lib/types';
   import { fadeLength, fadeWarnings, stepFade } from '../lib/fade';
   import FadePicker from './FadePicker.svelte';
 
   let deck = $derived(app.viewDeck);
+  /** The Patterns tab's inspector (SPEC §20): A–D instead of clips and columns, no clip browser. */
+  let pattern = $derived(app.tab === 'patterns');
   let view = $derived(app.selected);
   let sel = $derived(app.selectedStep);
   let step = $derived(view && sel ? view.sequence.lanes[sel.lane]?.steps[sel.index] ?? null : null);
@@ -99,6 +101,7 @@
   function choiceLabel(c: Choice, r: StepResolution | undefined): string {
     if (c == null) return 'Rest';
     if (typeof c === 'number') {
+      if (pattern) return `${PLACEHOLDERS[c - 1]} · ${r?.state === 'empty' ? 'empty' : app.clip(r?.clip_id)?.name || 'clip'}`;
       if (r?.state === 'empty') return `col ${c} · empty`;
       return `col ${c} · ${app.clip(r?.clip_id)?.name || 'clip'}`;
     }
@@ -215,24 +218,31 @@
           </span>
           <button class="icon-btn" aria-label="Move up" title="Move up (to the top: becomes the step's own)" onclick={() => moveChoice(ci + 1, ci)}>↑</button>
           <button class="icon-btn" aria-label="Move down" disabled={ci === choices.length - 1} onclick={() => moveChoice(ci + 1, ci + 2)}>↓</button>
-          <button class="icon-btn" aria-label="Relink choice" title={slotLane ? 'Pick its column from a clip' : 'Relink to a clip'}
+          <button class="icon-btn" hidden={pattern} aria-label="Relink choice" title={slotLane ? 'Pick its column from a clip' : 'Relink to a clip'}
             aria-pressed={app.relinking && app.relinkTarget === ci + 1} onclick={() => relink(ci + 1)}>⇄</button>
           <button class="icon-btn" aria-label="Remove choice" onclick={() => choiceEdit('remove_choice', { option: ci + 1 })}>×</button>
         </div>
       {/each}
       {#if choices.length < 3}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
+          {#if pattern}
+            {#each PLACEHOLDERS as p, i (p)}
+              <button class="btn" onclick={() => view && sel && app.edit({ op: 'add_choice', seq: view.sequence.id, lane: sel.lane, index: sel.index, choice: i + 1 })}>+ {p}</button>
+            {/each}
+          {:else}
           <button class="btn" aria-pressed={app.relinking && app.relinkTarget === 'add'} onclick={() => relink('add')}>
             {app.relinking && app.relinkTarget === 'add' ? 'Cancel' : '+ Choice from clip…'}</button>
+          {/if}
           <button class="btn" onclick={addRestChoice}>+ Rest</button>
         </div>
-        <span class="meta">or drop a clip from the browser here (up to 3 choices)</span>
+        {#if !pattern}<span class="meta">or drop a clip from the browser here (up to 3 choices)</span>{/if}
       {/if}
     </div>
   {/if}
 {/snippet}
 
 <aside class="side">
+  {#if !pattern}
   <div style="display:flex;flex-direction:column;gap:8px">
     <div class="caps">Clip browser · {deck?.name ?? '—'}</div>
     <!-- While picking, the hint takes the place of the source line (and floats over the search box if it is
@@ -275,11 +285,12 @@
       {/each}
     </div>
   </div>
+  {/if}
 
   <div class="inspector">
     {#if view && sel && step && slotLane}
       <!-- Slot lane step (SPEC §4.5, §9.4): a column, played with whatever it holds. -->
-      <div class="caps">Step inspector · {view.sequence.lanes[sel.lane].layer} step {sel.index + 1} · slot</div>
+      <div class="caps">Step inspector · {view.sequence.lanes[sel.lane].layer} step {sel.index + 1} · {pattern ? 'pattern' : 'slot'}</div>
       <div style="display:flex;gap:10px;align-items:center">
         <div class="thumb" style="width:64px" class:rest={step.column == null || res?.state === 'empty'}
           style:background-image={app.thumbUrl(clip) ? `url(${app.thumbUrl(clip)})` : null}></div>
@@ -288,14 +299,22 @@
             <strong>Rest</strong>
             <span class="meta">Clears the layer at its start</span>
           {:else if res?.state === 'empty'}
-            <strong>Column {step.column} · empty</strong>
+            <strong>{pattern ? PLACEHOLDERS[step.column - 1] : `Column ${step.column}`} · empty</strong>
             <span class="meta">Empty slot → rest (clears the layer)</span>
           {:else}
-            <strong class="ellipsis">Column {step.column} · {clip?.name || 'clip'}</strong>
+            <strong class="ellipsis">{pattern ? PLACEHOLDERS[step.column - 1] : `Column ${step.column}`} · {clip?.name || 'clip'}</strong>
             <span style="font-size:11px;color:var(--info-text)">Plays whatever is in this slot when the step starts</span>
           {/if}
         </div>
       </div>
+      {#if pattern}
+      <div class="mode-switch ph" role="group" aria-label="Plays">
+        {#each PLACEHOLDERS as p, i (p)}
+          <button aria-pressed={step.column === i + 1} onclick={() => setColumn(i + 1)}>{p}</button>
+        {/each}
+        <button aria-pressed={step.column == null} onclick={() => setColumn(null)}>Rest</button>
+      </div>
+      {:else}
       <div style="display:flex;flex-direction:column;gap:4px">
         <span class="meta">Column{deck?.columns ? ` (1–${deck.columns})` : ''}</span>
         <div class="stepper">
@@ -312,6 +331,7 @@
           <button class="btn" onclick={() => setColumn(null)}>Make rest</button>
         {/if}
       </div>
+      {/if}
       <div style="display:flex;flex-direction:column;gap:4px">
         <span class="meta">Length (1/16 bar)</span>
         <div class="stepper">
@@ -366,6 +386,7 @@
       {@const layer = app.laneLayers.find((l) => l.name === lane.layer)}
       {@const anyOwn = lane.steps.some((s) => s.transition)}
       <div class="caps">Lane inspector · {lane.layer}</div>
+      {#if !pattern}
       <div style="display:flex;flex-direction:column;gap:4px">
         <span class="meta">Plays</span>
         <div class="mode-switch" role="group" aria-label="Lane mode" style="align-self:flex-start">
@@ -382,6 +403,7 @@
         </select>
         <span class="meta">{laneEnds.find((o) => o.value === lane.end)?.hint}</span>
       </div>
+      {/if}
       <div style="display:flex;flex-direction:column;gap:4px">
         <span class="meta">Default transition · steps without their own</span>
         {#if lane.transition}
@@ -398,8 +420,10 @@
         {/if}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
+        {#if !pattern}
         <button class="btn" disabled={li === 0} onclick={() => view && app.moveLane(view.sequence.id, li, li - 1)}>▲ Move up</button>
         <button class="btn" disabled={li === view.sequence.lanes.length - 1} onclick={() => view && app.moveLane(view.sequence.id, li, li + 1)}>▼ Move down</button>
+        {/if}
         <button class="btn danger" disabled={view.sequence.lanes.length === 1}
           title={view.sequence.lanes.length === 1 ? 'A sequence needs at least one lane' : 'Delete this lane (Ctrl+Z brings it back)'}
           onclick={() => { if (view) { app.edit({ op: 'remove_lane', seq: view.sequence.id, lane: li }); app.selectedLane = null; } }}>Delete lane</button>
