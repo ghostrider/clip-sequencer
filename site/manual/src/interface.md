@@ -31,7 +31,10 @@ The **desktop app** has a menu bar in the window frame:
 - **File:** Reload composition (read the composition from Resolume again), Save now, Open data folder,
   Preferences… (the clock source and MIDI input, and the look of the app: [Themes](themes.md)), Install FFGL plugin… ([Installing the FFGL plugin](ffgl-plugin.md)),
   Quit (Ctrl+Q).
-- **View:** Zoom in / out / reset (Ctrl+= / Ctrl+- / Ctrl+0), Toggle Console.
+- **View:** Zoom in / out / reset (Ctrl+= / Ctrl+- / Ctrl+0), Toggle Console, **Always on top**.
+
+**📌 On top** at the right of the menu bar keeps the window above Resolume and other windows (the same as View →
+Always on top). The app remembers it for the next start.
 - **Help:** Keyboard shortcuts, User manual, Report an issue, Licenses, About.
 
 In the **browser** (headless mode, see [Settings](settings.md)) the page has its own menu bar with the same

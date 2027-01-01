@@ -14,6 +14,15 @@ export type MainTab = 'sequencer' | 'patterns' | 'console' | 'luts' | 'stems' | 
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
+const ON_TOP_KEY = 'seq.onTop';
+function loadOnTop(): boolean {
+  try {
+    return localStorage.getItem(ON_TOP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const ZOOM_KEY = 'seq.uiZoom';
 function loadUiZoom(): number {
   try {
@@ -105,6 +114,8 @@ class AppState {
   ffglHint = $state<'missing' | 'update' | null>(null);
   /** Browser UI only: page zoom set from the View menu (the desktop app zooms its window). */
   uiZoom = $state(loadUiZoom());
+  /** Desktop app only: the window stays above other windows; remembered and set again at the next start. */
+  onTop = $state(loadOnTop());
 
   /** Deck tab being shown (see `deckKey`); `null` = follow the live deck. */
   viewDeckKey = $state<string | null>(null);
@@ -148,6 +159,7 @@ class AppState {
           this.desktop = v.desktop === true;
           // The browser UI's zoom from an earlier visit; the desktop window (same origin) zooms itself.
           document.documentElement.style.zoom = !this.desktop && this.uiZoom !== 1 ? String(this.uiZoom) : '';
+          if (this.desktop && this.onTop) this.send({ cmd: 'shell', action: 'on_top' });
         })
         .catch(() => {});
       if (this.tab === 'console') this.send({ cmd: 'log_subscribe' });
@@ -249,6 +261,16 @@ class AppState {
   }
 
   /** View menu of the browser UI: `step` in 10 % steps, `null` resets. */
+  setOnTop(on: boolean) {
+    this.onTop = on;
+    try {
+      localStorage.setItem(ON_TOP_KEY, on ? '1' : '0');
+    } catch {
+      // not remembered
+    }
+    this.send({ cmd: 'shell', action: on ? 'on_top' : 'not_on_top' });
+  }
+
   zoomUi(step: number | null) {
     const z = step === null ? 1 : Math.round((this.uiZoom + step) * 10) / 10;
     this.uiZoom = Math.min(2, Math.max(0.5, z));

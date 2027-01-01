@@ -52,6 +52,7 @@
         { label: 'Zoom in', hint: desktop ? 'Ctrl+=' : undefined, run: desktop ? shell('zoom_in') : () => app.zoomUi(0.1) },
         { label: 'Zoom out', hint: desktop ? 'Ctrl+-' : undefined, run: desktop ? shell('zoom_out') : () => app.zoomUi(-0.1) },
         { label: 'Reset zoom', hint: desktop ? 'Ctrl+0' : undefined, run: desktop ? shell('zoom_reset') : () => app.zoomUi(null) },
+        ...(desktop ? ['sep' as const, { label: `${app.onTop ? '✓ ' : '\u2003'}Always on top`, run: () => app.setOnTop(!app.onTop) }] : []),
       ],
     },
     {
@@ -214,6 +215,12 @@
       {/if}
     </div>
   {/each}
+  {#if app.desktop}
+    <button class="mb-pin" class:on={app.onTop} aria-pressed={app.onTop} onclick={() => app.setOnTop(!app.onTop)}
+      title={app.onTop ? 'Always on top: on. Click to let other windows cover it' : 'Always on top: keep this window above Resolume and other windows'}>
+      📌 On top
+    </button>
+  {/if}
 </div>
 
 {#if app.dialog === 'quit'}
@@ -240,6 +247,11 @@
   .mb-item { display: flex; justify-content: space-between; gap: 24px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent;
     color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .mb-item:hover, .mb-item:focus-visible { background: var(--accent-bg); color: var(--accent-text); outline: none; }
+  .mb-pin { margin-left: auto; padding: 2px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text-2); font: inherit; cursor: pointer; }
+  .mb-pin:hover { background: var(--control); color: var(--text); }
+  .mb-pin.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
+  .mb-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mb-hint { color: var(--muted); font-family: var(--mono); font-size: 11px; }
   .mb-sep { height: 1px; margin: 4px 6px; background: var(--line); }
   .quit-text { margin: 0; color: var(--text-2); }

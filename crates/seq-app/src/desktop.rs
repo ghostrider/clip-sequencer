@@ -182,6 +182,8 @@ async fn start(app: AppHandle, config: Config) {
                 ShellAction::ZoomIn => zoom(&handle, Some(ZOOM_STEP)),
                 ShellAction::ZoomOut => zoom(&handle, Some(-ZOOM_STEP)),
                 ShellAction::ZoomReset => zoom(&handle, None),
+                ShellAction::OnTop => on_top(&handle, true),
+                ShellAction::NotOnTop => on_top(&handle, false),
                 ShellAction::OpenLogs => open_logs(&handle),
                 ShellAction::OpenFfglDir => open_ffgl_dir(&handle),
                 ShellAction::OpenDataDir => open_data_dir(&handle),
@@ -719,6 +721,15 @@ fn zoom(app: &AppHandle, step: Option<f64>) {
     .clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.set_zoom(*zoom);
+    }
+}
+
+/// The main window stays above other windows (Resolume, for one), or not.
+fn on_top(app: &AppHandle, on: bool) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        if let Err(e) = window.set_always_on_top(on) {
+            log::warn!("always on top: {e}");
+        }
     }
 }
 

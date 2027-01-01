@@ -1,6 +1,6 @@
 <script lang="ts">
   // Patterns tab (SPEC §20): above, the shown pattern in the timeline (one lane per layer, A–D from the layer's
-  // bank); below, a pad per pattern that plays it from the next bar.
+  // bank); below, a pad per pattern: a click shows it, its ▶ plays it from the next bar.
   import { app, PATTERN_BARS, startsIn } from '../lib/app.svelte';
   import { uuid } from '../lib/secure';
   import type { PatternView, Uuid } from '../lib/types';
@@ -140,8 +140,8 @@
         {@const playing = app.run(s.id)}
         {@const waits = app.pendingStart(s.id)}
         <div class="pad" class:playing={!!playing} class:waits={!!waits} class:shown={s.id === id}>
-          <button class="hit" onclick={() => app.tapPattern(s.id)}
-            aria-label={`Play ${s.name}`} title={waits ? 'Click: cancel' : playing ? 'Playing' : 'Plays from the next bar'}>
+          <button class="hit" onclick={() => app.showPattern(s.id)}
+            aria-label={`Show ${s.name}`} title="Shows it in the timeline; it plays only with ▶">
             <span class="top"><b>{s.name}</b><span class="bars">{bars(p.bars)}</span></span>
             <span class="picture" aria-hidden="true">
               {#each picture(p) as l (l.layer)}
@@ -151,8 +151,10 @@
             </span>
           </button>
           <div class="tools">
+            <button class="play" class:on={!!playing || !!waits} disabled={!!playing} onclick={() => app.tapPattern(s.id)}
+              aria-label={waits ? `Cancel ${s.name}` : `Play ${s.name}`}
+              title={waits ? 'Click: cancel' : playing ? 'Playing' : 'Plays from the next bar, in place of the pattern that plays'}>▶</button>
             <span class="state">{playing ? 'playing' : waits ? startsIn(waits.wait_ticks) : ''}</span>
-            <button class="icon-btn" aria-label={`Edit ${s.name}`} title="Show it in the timeline without playing it" onclick={() => app.showPattern(s.id)}>✎</button>
             <button class="icon-btn" aria-label={`Duplicate ${s.name}`} title="Duplicate" onclick={() => duplicate(s.id)}>⧉</button>
             <button class="icon-btn" aria-label={`Delete ${s.name}`} title="Delete (Ctrl+Z brings it back)" onclick={() => app.pattern({ do: 'delete', id: s.id })}>×</button>
           </div>
@@ -194,6 +196,11 @@
   .line .c3 { background: var(--ok); }
   .line .c4 { background: var(--text-2); }
   .tools { display: flex; align-items: center; gap: 4px; padding: 0 8px 5px 12px; }
+  .play { width: 44px; height: 30px; padding: 0; font-size: 15px; background: var(--control); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); cursor: pointer; }
+  .play:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+  .play.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .play:disabled { cursor: default; }
+  .play:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .tools .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
   .tools .icon-btn:hover { background: var(--control); border-color: var(--line-strong); }
   .state { flex: 1; font-size: 13px; color: var(--accent-text); }

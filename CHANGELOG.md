@@ -9,8 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- **Patterns tab** (Ctrl+8): rhythms over several layers with the placeholders A–D. A pad plays one from the next
-  bar, in place of the one that plays. A–D are the clips of a **bank**, four neighbouring columns of a layer: another
+- **Always on top** (desktop app): 📌 On top in the menu bar, or View → Always on top, keeps the window above
+  Resolume. Remembered for the next start.
+- **Patterns tab** (Ctrl+8): rhythms over several layers with the placeholders A–D. A click on a pad shows it for editing;
+  its ▶ plays it from the next bar, in place of the one that plays. A–D are the clips of a **bank**, four neighbouring columns of a layer: another
   bank gives the same rhythm other clips, while it plays. Edited in the sequencer's timeline (edges, copy and paste,
   transitions), 1 to 16 bars long, eight starter patterns, **To sequence** for refining one in the Sequencer.
 - **Video Library tab** (Ctrl+2): add one or more folders with your clips; every `.mov` and `.mp4` in them (and

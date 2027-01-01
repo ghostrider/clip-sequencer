@@ -1452,14 +1452,15 @@ together.
   without blocks.
 - **Bank:** four neighbouring columns of a layer: bank 1 = columns 1–4, bank 2 = 5–8 … A is its first slot. Each
   layer has its own bank, kept per composition and shared by all patterns.
-- **Pad:** plays a whole pattern.
+- **Pad:** a click shows its pattern in the timeline (changes nothing that plays); its ▶ plays the whole pattern
+  (decided 2027-01-01: choosing a pattern to edit must not take over the one that plays).
 
 **Playing.** A pattern runs as a sequence of slot lanes (§4.5): A–D become the columns of the layer's bank, every
 lane is brought to the pattern's length (beyond it: not played; shorter: a rest to the end), it loops, and it starts
 on the next bar. Everything of §7 holds: ownership of layers, manual override, confirmation, mute and solo,
 transitions. **One pattern at a time:** another one takes over on the next bar, the old one plays on until then;
-layers both use go over without a gap, the old one's others are cleared. Sequences on other layers play on. A click
-on a waiting pad cancels it, on the playing one it does nothing. Stop clears its layers.
+layers both use go over without a gap, the old one's others are cleared. Sequences on other layers play on. ▶ on a
+waiting pad cancels it, on the playing one it does nothing. Stop clears its layers.
 
 **Changes while it plays** (unlike sequences, §7.1): edits and another bank apply at once, each lane from its next
 block, at the same place in the pattern; another length from the next pass.
@@ -1491,6 +1492,7 @@ sequence file (§6) is unchanged. A file that can't be read is reported and neve
 error }`. Command `pattern` with `do`: `start`, `stop`, `new`, `duplicate`, `delete`, `set_bars`, `add_lane`,
 `set_bank`, `edit` (an edit of §9.6), `to_sequence`, `starter_set`, `undo`, `redo`.
 
-**Not yet:** the opacity curve per lane (needs a probe of how often Resolume takes an opacity value, by WebSocket and
+**Not yet:** the opacity curve, drawn in each lane but applied to the **clip** of each block, not to the layer
+(decided 2027-01-01: a layer curve works against the layer fader by hand and hits both clips of a transition). It needs a probe of how often Resolume takes an opacity value, by WebSocket and
 OSC, and a field in the sequence file so that "To sequence" keeps it), half / double speed, shuffle, clips from the
 Video Library into a bank, MIDI pads.

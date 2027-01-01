@@ -11,8 +11,10 @@ A is the first of the four. Put clips that go together next to each other, and y
 
 ## Playing
 
-- Click a **pad**: the pattern plays from the next bar and loops. Another pad takes over on the next bar.
-- Click a pad that is still waiting to cancel it. **Stop** or Space ends the pattern and clears its layers.
+- Click a **pad** to show its pattern in the timeline: nothing that plays changes, so you can edit another pattern
+  while one plays.
+- **▶** on a pad: the pattern plays from the next bar and loops. Another pad's ▶ takes over on the next bar.
+- ▶ on a pad that is still waiting cancels it. **Stop** or Space ends the pattern and clears its layers.
 - Change the bank while it plays: each layer goes on with the new clips from its next block.
 - **M** and **S** mute or solo a layer. Layers that aren't in the pattern are left alone.
 
@@ -27,7 +29,7 @@ patterns to begin with.
 
 ## Editing
 
-The pencil on a pad shows the pattern without playing it. The timeline is the one of the Sequencer: drag block edges,
+The timeline is the one of the Sequencer: drag block edges,
 move blocks, Alt-drag to copy. Differences:
 
 - Drag A–D from the bank into the timeline. Or click one: the selected block gets it; with none selected, a beat of it

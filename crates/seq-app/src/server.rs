@@ -144,6 +144,9 @@ pub enum ShellAction {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    /// Keep the window above other windows (View → Always on top), or stop doing so.
+    OnTop,
+    NotOnTop,
     /// Open `<data-dir>/logs` in Explorer (Console tab).
     OpenLogs,
     /// Open Resolume's plugin folder in Explorer (Install FFGL plugin dialog).

@@ -578,7 +578,7 @@ Decks tab first.
 - [x] Checked with the mock in a browser (play, take over, bank, copy / paste, edges, undo, 16 bars, to sequence).
 - [ ] Live with Resolume: takeover on the bar, bank change, transitions, clips that take long to start.
 
-## M43 — Opacity curve per lane (SPEC §20 "Not yet", planned)
+## M43 — Opacity curve per lane, on the clip (SPEC §20 "Not yet", planned; on the clip decided 2027-01-01)
 - [ ] Probe: opacity of a clip and of a layer, ~30 values per second, by WebSocket and by OSC: smooth? Does each
       value cause a composition push (as for transitions, notes §19)?
 - [ ] Then: format (sequence file too), scheduler, the curve under each lane of the timeline.
