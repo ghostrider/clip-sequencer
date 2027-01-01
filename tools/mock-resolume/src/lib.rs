@@ -219,6 +219,14 @@ impl Mock {
         self.shared.apply(|s| s.set_param(id, value));
     }
 
+    /// A layer renamed in Resolume (1-based layer): subscribers get a `parameter_update` of its name.
+    pub fn rename_layer(&self, layer: usize, name: &str) {
+        let id = self.shared.state.lock().unwrap().comp["layers"][layer - 1]["name"]["id"]
+            .as_u64()
+            .expect("layer name parameter");
+        self.shared.apply(|s| s.set_param(id, Value::from(name)));
+    }
+
     /// A layer's transition as the mock has it: (seconds, blend mode).
     pub fn layer_transition_value(&self, layer: usize) -> (f64, String) {
         self.read(|v| {

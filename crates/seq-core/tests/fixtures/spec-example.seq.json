@@ -32,9 +32,9 @@
               "layer": "FG",
               "mode": "slot",
               "end": "loop_to_end",
-              "opacity": [[0.0, 1.0], [0.75, 1.0], [1.0, 0.0]],
               "steps": [
-                { "column": 1, "length": 16, "when": { "is": "cycle", "pass": 2, "of": 2 } },
+                { "column": 1, "length": 16, "when": { "is": "cycle", "pass": 2, "of": 2 },
+                  "opacity": [[0.0, 1.0], [0.75, 1.0], [1.0, 0.0]] },
                 { "column": 2, "length": 16, "choices": [3, 4], "pick": "random" },
                 { "column": null, "length": 16 }
               ]

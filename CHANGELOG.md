@@ -9,10 +9,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Patterns**: pads show ⚠ with the layers the composition is missing; a layer renamed in Resolume takes the
+  patterns' rows on it along.
+- **Video Library: tags from names** (From names… next to Tags): artists (from Artlist file names and artist
+  folders), sources, Resolume packs and words from titles and folders; you choose which go on the clips, new clips
+  get them after each scan.
 - **Start patterns from Resolume**: Sync PAT in the Patterns tab makes a PAT layer with a `¶ <name>` clip per
   pattern; clicking one plays its pattern, another one takes over on the bar, clearing the layer stops it.
-- **Opacity curve** per lane, in Patterns and in the Sequencer: fades each block's clip (its own opacity, not the
-  layer's), stretched to the block; drag points under the blocks. Sequence files become version 5 (older ones load
+- **Opacity curve** per step, in Patterns and in the Sequencer: fades the step's clip (its own opacity, not the
+  layer's), stretched to the step; **Opacity** above the lanes shows the curves, drag points under the blocks. Sequence files become version 5 (older ones load
   unchanged; the old file is kept as a backup when it is first saved), `patterns.json` version 2.
 - **Always on top** (desktop app): 📌 On top in the menu bar, or View → Always on top, keeps the window above
   Resolume. Remembered for the next start.

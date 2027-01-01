@@ -348,6 +348,48 @@ impl Engine {
         Ok(())
     }
 
+    /// A layer renamed in Resolume: the patterns' lanes on it follow, and so does its bank in this composition
+    /// (SPEC §20). Not to an unnamed layer (`#`), not in a pattern that has a lane on the new name already. Undoable.
+    pub(super) fn patterns_layer_renamed(&mut self, old: &str, new: &str) {
+        if new.contains('#') || new.trim().is_empty() || self.cfg.is_placeholder_layer(new) {
+            return;
+        }
+        let mut list = self.patterns.file.patterns.clone();
+        let mut n = 0;
+        for p in &mut list {
+            let lanes = &mut p.sequence.lanes;
+            if lanes.iter().any(|l| l.layer == new) {
+                continue;
+            }
+            for l in lanes.iter_mut().filter(|l| l.layer == old) {
+                l.layer = new.to_owned();
+                n += 1;
+            }
+        }
+        if let Some(banks) = self
+            .composition
+            .as_ref()
+            .and_then(|c| self.patterns.file.banks.get_mut(c))
+        {
+            if !banks.contains_key(new) {
+                if let Some(b) = banks.remove(old) {
+                    banks.insert(new.to_owned(), b);
+                }
+            }
+        }
+        if n == 0 {
+            return;
+        }
+        log::info!("layer {old:?} renamed to {new:?}: {n} pattern lane(s) follow");
+        let old_list = self.patterns.file.patterns.clone();
+        self.patterns.undo.push(old_list);
+        if self.patterns.undo.len() > MAX_UNDO {
+            self.patterns.undo.remove(0);
+        }
+        self.patterns.redo.clear();
+        self.put_patterns(list);
+    }
+
     /// The layers patterns can play on, top one first: named, the name only once, not the SEQ layer.
     fn pattern_layers(&self) -> Vec<String> {
         let Some(index) = &self.index else {

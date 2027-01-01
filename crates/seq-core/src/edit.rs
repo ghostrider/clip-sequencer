@@ -151,10 +151,11 @@ pub enum EditOp {
         lane: usize,
         transition: Option<Transition>,
     },
-    /// The lane's opacity curve (SPEC §20, format v5); empty removes it.
-    SetLaneOpacity {
+    /// The step's opacity curve (SPEC §20, format v5); empty removes it.
+    SetStepOpacity {
         seq: Uuid,
         lane: usize,
+        index: usize,
         points: Vec<crate::opacity::CurvePoint>,
     },
     /// The step's own transition; `None` clears it (the lane default applies again).
@@ -294,7 +295,6 @@ pub fn apply_with(
                     after_last_pass: AfterLastPass::Clear,
                     sections: Vec::new(),
                     lanes: vec![Lane {
-                        opacity: Vec::new(),
                         layer: layer.clone(),
                         mode: LaneMode::Clip,
                         end: LaneEnd::LoopToEnd,
@@ -324,7 +324,6 @@ pub fn apply_with(
         EditOp::SetRepeat { seq, repeat } => seq_mut(&mut f, *seq)?.repeat = *repeat,
         EditOp::SetAfterLastPass { seq, value } => seq_mut(&mut f, *seq)?.after_last_pass = *value,
         EditOp::AddLane { seq, layer } => seq_mut(&mut f, *seq)?.lanes.push(Lane {
-            opacity: Vec::new(),
             layer: layer.clone(),
             mode: LaneMode::Clip,
             end: LaneEnd::LoopToEnd,
@@ -458,9 +457,14 @@ pub fn apply_with(
             lane,
             transition,
         } => lane_mut(&mut f, *seq, *lane)?.transition = transition.clone(),
-        EditOp::SetLaneOpacity { seq, lane, points } => {
+        EditOp::SetStepOpacity {
+            seq,
+            lane,
+            index,
+            points,
+        } => {
             crate::opacity::check(points).map_err(EditError::Curve)?;
-            lane_mut(&mut f, *seq, *lane)?.opacity = points.clone();
+            step_mut(&mut f, *seq, *lane, *index)?.opacity = points.clone();
         }
         EditOp::SetStepTransition {
             seq,
@@ -1159,39 +1163,31 @@ mod tests {
     }
 
     #[test]
-    fn lane_opacity_curve_is_set_checked_and_removed() {
+    fn step_opacity_curve_is_set_checked_and_removed() {
         use crate::opacity::CurvePoint;
         let f = base();
         let curve = vec![CurvePoint::new(0, 1000), CurvePoint::new(1000, 0)];
-        let f = ok(
-            &f,
-            EditOp::SetLaneOpacity {
-                seq: A,
-                lane: 0,
-                points: curve.clone(),
-            },
+        let set = |points: Vec<CurvePoint>| EditOp::SetStepOpacity {
+            seq: A,
+            lane: 0,
+            index: 0,
+            points,
+        };
+        let f = ok(&f, set(curve.clone()));
+        let lane = &f.find_sequence(A).unwrap().1.lanes[0];
+        assert_eq!(lane.steps[0].opacity, curve);
+        assert!(
+            lane.steps[1..].iter().all(|s| s.opacity.is_empty()),
+            "only that step"
         );
-        assert_eq!(f.find_sequence(A).unwrap().1.lanes[0].opacity, curve);
         assert!(matches!(
-            apply(
-                &f,
-                &EditOp::SetLaneOpacity {
-                    seq: A,
-                    lane: 0,
-                    points: vec![CurvePoint::new(0, 1000)],
-                }
-            ),
+            apply(&f, &set(vec![CurvePoint::new(0, 1000)])),
             Err(EditError::Curve(_))
         ));
-        let f = ok(
-            &f,
-            EditOp::SetLaneOpacity {
-                seq: A,
-                lane: 0,
-                points: Vec::new(),
-            },
-        );
-        assert!(f.find_sequence(A).unwrap().1.lanes[0].opacity.is_empty());
+        let f = ok(&f, set(Vec::new()));
+        assert!(f.find_sequence(A).unwrap().1.lanes[0].steps[0]
+            .opacity
+            .is_empty());
     }
 
     #[test]

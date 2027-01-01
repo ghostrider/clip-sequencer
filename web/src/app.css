@@ -307,3 +307,11 @@ button.pill { cursor: pointer; font: inherit; }
 .curve-block .line { fill: none; stroke: var(--curve); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .curve-pt { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--bg); border: 2px solid var(--curve); cursor: grab; touch-action: none; }
 .curve-pt:hover, .curve-pt.active { background: var(--curve); }
+.curve-block.flat { background: color-mix(in srgb, var(--curve) 3%, transparent); }
+.curve-block.flat .area { fill-opacity: .06; }
+.curve-block.flat .line { stroke-opacity: .45; stroke-dasharray: 3 3; }
+.curve-block.flat .curve-pt { opacity: .5; }
+.curve-block.flat .curve-pt:hover { opacity: 1; }
+.ruler-spacer { gap: 8px; }
+.curve-toggle { margin-left: auto; font: 11px var(--mono); padding: 1px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: none; color: var(--text-2); cursor: pointer; }
+.curve-toggle[aria-pressed="true"] { border-color: var(--curve); color: var(--curve); background: color-mix(in srgb, var(--curve) 12%, transparent); }

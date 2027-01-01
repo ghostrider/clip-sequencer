@@ -37,7 +37,9 @@ impl Engine {
                 let Some(points) = seq
                     .lanes
                     .get(i)
-                    .map(|l| &l.opacity)
+                    .zip(lane.step)
+                    .and_then(|(l, s)| l.steps.get(s))
+                    .map(|s| &s.opacity)
                     .filter(|p| !p.is_empty())
                 else {
                     continue;

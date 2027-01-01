@@ -103,6 +103,11 @@ fn spec_example_maps_to_model() {
         [
             Step {
                 when: Some(When::Cycle { pass: 2, of: 2 }),
+                opacity: vec![
+                    seq_core::opacity::CurvePoint::new(0, 1000),
+                    seq_core::opacity::CurvePoint::new(750, 1000),
+                    seq_core::opacity::CurvePoint::new(1000, 0),
+                ],
                 ..Step::slot(Some(1), 16)
             },
             Step {

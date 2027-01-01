@@ -349,8 +349,6 @@ pub struct Lane {
     /// Default transition of the lane's steps (format v4, SPEC §7.7).
     pub transition: Option<Transition>,
     pub steps: Vec<Step>,
-    /// Opacity curve of each block's clip (format v5, SPEC §20); empty = none.
-    pub opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 /// What a lane's steps reference (SPEC §4.5).
@@ -383,6 +381,8 @@ struct LaneRepr {
     transition: Option<Transition>,
     #[serde(default)]
     steps: Vec<StepRepr>,
+    /// Read only: a lane curve written by the first v5 builds (2027-01-01), which goes to each step that has a clip
+    /// and no curve of its own. Never written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opacity: Vec<crate::opacity::CurvePoint>,
 }
@@ -413,6 +413,9 @@ struct StepRepr {
     transition: Option<Transition>,
     #[serde(default, skip_serializing_if = "is_false")]
     tie: bool,
+    /// Opacity curve of the step's clip (format v5, SPEC §20); empty = none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 /// The format v4 step fields, shared by the lane form ([`StepRepr`]) and the flat form
@@ -530,12 +533,16 @@ impl TryFrom<LaneRepr> for Lane {
                 check_choice_kinds(r.mode, &choices)
                     .map_err(|e| format!("lane \"{layer}\" step {n}: {e}"))?;
                 let tie = s.tie;
+                crate::opacity::check(&s.opacity)
+                    .map_err(|e| format!("lane \"{layer}\" step {n}: {e}"))?;
+                let opacity = s.opacity;
                 let with = |step: Step| Step {
                     when,
                     choices,
                     pick,
                     transition,
                     tie,
+                    opacity,
                     ..step
                 };
                 match (r.mode, s.clip, s.column) {
@@ -557,13 +564,21 @@ impl TryFrom<LaneRepr> for Lane {
             })
             .collect::<Result<_, _>>()?;
         crate::opacity::check(&r.opacity).map_err(|e| format!("lane \"{layer}\": {e}"))?;
+        let mut steps: Vec<Step> = steps;
+        if !r.opacity.is_empty() {
+            for s in steps
+                .iter_mut()
+                .filter(|s| !s.is_rest() && s.opacity.is_empty())
+            {
+                s.opacity = r.opacity.clone();
+            }
+        }
         Ok(Lane {
             layer: r.layer,
             mode: r.mode,
             end: r.end,
             transition: r.transition,
             steps,
-            opacity: r.opacity,
         })
     }
 }
@@ -576,7 +591,7 @@ impl From<Lane> for LaneRepr {
             mode,
             end: l.end,
             transition: l.transition,
-            opacity: l.opacity,
+            opacity: Vec::new(),
             steps: l
                 .steps
                 .into_iter()
@@ -600,6 +615,7 @@ impl From<Lane> for LaneRepr {
                         pick,
                         transition,
                         tie: s.tie,
+                        opacity: s.opacity,
                     }
                 })
                 .collect(),
@@ -648,6 +664,8 @@ pub struct Step {
     /// Tied to the step before (format v4, SPEC §6): if the clip that step played still plays on
     /// the layer, this one continues it instead of triggering it again.
     pub tie: bool,
+    /// Opacity curve of the step's clip, stretched to the step (format v5, SPEC §20); empty = none.
+    pub opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -672,6 +690,9 @@ struct StepFlat {
     transition: Option<Transition>,
     #[serde(default, skip_serializing_if = "is_false")]
     tie: bool,
+    /// Opacity curve of the step's clip (format v5, SPEC §20); empty = none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 impl TryFrom<StepFlat> for Step {
@@ -680,6 +701,7 @@ impl TryFrom<StepFlat> for Step {
     fn try_from(f: StepFlat) -> Result<Self, Self::Error> {
         let (when, choices, pick, transition) =
             StepExtra::from_fields(f.when, f.choices, f.pick, f.transition).check()?;
+        crate::opacity::check(&f.opacity)?;
         Ok(Step {
             clip: f.clip,
             column: f.column,
@@ -689,6 +711,7 @@ impl TryFrom<StepFlat> for Step {
             pick,
             transition,
             tie: f.tie,
+            opacity: f.opacity,
         })
     }
 }
@@ -710,6 +733,7 @@ impl From<Step> for StepFlat {
             pick,
             transition,
             tie: s.tie,
+            opacity: s.opacity,
         }
     }
 }
@@ -804,7 +828,6 @@ mod tests {
 
     fn lane(lengths: &[u32]) -> Lane {
         Lane {
-            opacity: Vec::new(),
             layer: "BG".into(),
             mode: LaneMode::Clip,
             end: LaneEnd::Hold,

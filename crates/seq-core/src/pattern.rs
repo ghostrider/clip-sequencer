@@ -25,7 +25,7 @@ pub const BANK_SIZE: u32 = 4;
 /// Lengths a pattern can have, in bars.
 pub const PATTERN_BARS: [u32; 5] = [1, 2, 4, 8, 16];
 /// Version of the pattern file.
-/// 2: lanes may have an opacity curve (format v5 of sequences). Version 1 files load unchanged.
+/// 2: steps may have an opacity curve (format v5 of sequences). Version 1 files load unchanged.
 pub const PATTERN_FILE_VERSION: u32 = 2;
 /// The deck name patterns are kept under while they are edited (they belong to no Resolume deck).
 pub const PATTERN_DECK: &str = "patterns";
@@ -108,6 +108,7 @@ fn slot_step(column: Option<u32>, length: u32) -> Step {
         pick: None,
         transition: None,
         tie: false,
+        opacity: Vec::new(),
     }
 }
 
@@ -279,7 +280,6 @@ pub fn new_pattern(id: Uuid, name: String, bars: u32, layers: &[String]) -> Patt
 
 pub fn new_lane(layer: String) -> Lane {
     Lane {
-        opacity: Vec::new(),
         layer,
         mode: LaneMode::Slot,
         end: LaneEnd::LoopToEnd,

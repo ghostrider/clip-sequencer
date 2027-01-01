@@ -149,13 +149,15 @@
         {@const s = p.view.sequence}
         {@const playing = app.run(s.id)}
         {@const waits = app.pendingStart(s.id)}
-        <div class="pad" class:playing={!!playing} class:waits={!!waits} class:shown={s.id === id}>
+        {@const lost = s.lanes.filter((_, li) => (p.view.resolution?.lanes[li]?.layer ?? 'ok') !== 'ok').map((l) => l.layer)}
+        <div class="pad" class:playing={!!playing} class:waits={!!waits} class:shown={s.id === id} class:lost={lost.length > 0}>
           <button class="hit" onclick={() => app.showPattern(s.id)}
             aria-label={`Show ${s.name}`} title="Shows it in the timeline; it plays only with ▶">
             <span class="top"><b>{s.name}</b><span class="bars">{bars(p.bars)}</span></span>
             <span class="picture" aria-hidden="true">
               {#each picture(p) as l (l.layer)}
-                <span class="layer">{l.layer}</span>
+                <span class="layer" class:missing={lost.includes(l.layer)}
+                  title={lost.includes(l.layer) ? `No layer "${l.layer}" in this composition (or more than one): this row doesn't play` : undefined}>{lost.includes(l.layer) ? '⚠ ' : ''}{l.layer}</span>
                 <span class="line">{#each l.blocks as b, i (i)}<i class={`c${b.column}`} style:flex={`${b.length} 1 0`}></i>{/each}</span>
               {/each}
             </span>
@@ -164,7 +166,7 @@
             <button class="play" class:on={!!playing || !!waits} disabled={!!playing} onclick={() => app.tapPattern(s.id)}
               aria-label={waits ? `Cancel ${s.name}` : `Play ${s.name}`}
               title={waits ? 'Click: cancel' : playing ? 'Playing' : 'Plays from the next bar, in place of the pattern that plays'}>▶</button>
-            <span class="state">{playing ? 'playing' : waits ? startsIn(waits.wait_ticks) : ''}</span>
+            <span class="state">{playing ? 'playing' : waits ? startsIn(waits.wait_ticks) : ''}{#if lost.length && !playing && !waits}<span class="lost-tag" title={`Missing layers: ${lost.join(', ')}. Rename a layer in Resolume to that name, or change the row's layer in the timeline`}>⚠ {lost.length} {lost.length === 1 ? 'layer' : 'layers'} missing</span>{/if}</span>
             {#if pv?.clips.includes(s.name)}<span class="pat-clip mono" title={`Has its ${pv.prefix}clip on the ${pv.layer} layer in Resolume`}>{pv.prefix.trim()}</span>{/if}
             <button class="icon-btn" aria-label={`Duplicate ${s.name}`} title="Duplicate" onclick={() => duplicate(s.id)}>⧉</button>
             <button class="icon-btn" aria-label={`Delete ${s.name}`} title="Delete (Ctrl+Z brings it back)" onclick={() => app.pattern({ do: 'delete', id: s.id })}>×</button>
@@ -219,6 +221,9 @@
   .tools .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
   .tools .icon-btn:hover { background: var(--control); border-color: var(--line-strong); }
   .pat-clip { font-size: 13px; color: var(--text-2); }
+  .layer.missing { color: var(--err-text); }
+  .lost-tag { color: var(--err-text); font-size: 11px; }
+  .pad.lost { border-color: var(--err-line); }
   .btn.ghost.attention { background: var(--accent-bg); }
   .state { flex: 1; font-size: 13px; color: var(--accent-text); }
 </style>

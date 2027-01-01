@@ -713,7 +713,6 @@ fn run_spec_from_sequence_and_resolution() {
         sections: Vec::new(),
         lanes: vec![
             Lane {
-                opacity: Vec::new(),
                 layer: "BG".into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::Clear,
@@ -740,7 +739,6 @@ fn run_spec_from_sequence_and_resolution() {
                 ],
             },
             Lane {
-                opacity: Vec::new(),
                 layer: "Nope".into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::Hold,

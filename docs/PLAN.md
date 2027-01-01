@@ -584,6 +584,8 @@ Decks tab first.
 - [x] Then: format v5 (lane `opacity`, sequences and `patterns.json` v2), step position in the scheduler's lane
       status, the engine sending by OSC and putting the clip's opacity back, the curve under each lane of the
       timeline (Sequencer and Patterns); unit, mock and browser tests.
+- [x] Per step instead of per lane (Uli 2027-01-01): step `opacity` (a lane curve from the first v5 builds goes to
+      its steps), Opacity toggle above the lanes, flat 100 % blocks to drag from, Remove curve in the step inspector.
 - [ ] Live with Resolume: a curve on a pattern and on a sequence, fade out with a transition, the clip's opacity
       after stop.
 
@@ -623,7 +625,9 @@ Decks tab first.
 - [x] A setting for the player number ("As player" 1..6, `prolink_player` in the settings).
 
 ## M37 — Video Library: auto-tagging without models (SPEC §19, planned)
-- [ ] From the file (resolution, portrait, alpha, frame rate, length, codec) and the name / folder (suggestions).
+- [x] From the name / folder (SPEC §19.1): artists, sources, packs, words; dialog to choose, kept for later
+      scans; checked on a copy of Uli's library (3,448 clips: 194 artists, 14 packs, tags on 3,428 clips).
+- [ ] From the file (resolution, portrait, alpha, frame rate, length, codec).
 - [ ] Colours (main colours, warm / cold, dark / bright, saturated / mono, black background), motion, seamless loop.
 
 ## M38 — Video Library: auto-tagging with models (SPEC §19, planned)

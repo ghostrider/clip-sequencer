@@ -434,7 +434,6 @@ mod tests {
             after_last_pass: AfterLastPass::Clear,
             sections: Vec::new(),
             lanes: vec![Lane {
-                opacity: Vec::new(),
                 layer: "BG".into(),
                 mode: crate::model::LaneMode::Clip,
                 end: LaneEnd::LoopToEnd,

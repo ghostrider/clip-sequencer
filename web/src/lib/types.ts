@@ -42,6 +42,8 @@ export interface Step {
   transition?: Transition;
   /** Tied to the step before: continues its clip if it still plays (SPEC §6). */
   tie?: boolean;
+  /** Format v5 (SPEC §20): opacity curve of the step's clip, `[at, value]` 0–1; absent = none. */
+  opacity?: CurvePoint[];
 }
 
 export type LaneMode = 'clip' | 'slot';
@@ -58,11 +60,9 @@ export interface Lane {
   /** Format v4: default transition of the lane's steps. */
   transition?: Transition;
   steps: Step[];
-  /** Format v5 (SPEC §20): opacity curve of each block's clip, `[at, value]` 0–1; absent = none. */
-  opacity?: CurvePoint[];
 }
 
-/** `[at, value]`: place in the block (0 = start, 1 = end) and opacity there, both 0–1. */
+/** `[at, value]`: place in the step (0 = start, 1 = end) and opacity there, both 0–1. */
 export type CurvePoint = [number, number];
 
 /** Format v4 (SPEC §3.2): when a started sequence begins. `bars` ∈ 1, 2, 4, 8, 16. */
@@ -406,7 +406,7 @@ export type EditOp =
   // Format v4. Option positions: 0 = the step's own clip/column, 1… = its choices.
   | { op: 'set_start'; seq: Uuid; start: Start }
   | { op: 'set_lane_transition'; seq: Uuid; lane: number; transition: Transition | null }
-  | { op: 'set_lane_opacity'; seq: Uuid; lane: number; points: CurvePoint[] }
+  | { op: 'set_step_opacity'; seq: Uuid; lane: number; index: number; points: CurvePoint[] }
   | { op: 'set_step_transition'; seq: Uuid; lane: number; index: number; transition: Transition | null }
   | { op: 'set_step_tie'; seq: Uuid; lane: number; index: number; tie: boolean }
   | { op: 'move_step_start'; seq: Uuid; lane: number; index: number; by: number }
@@ -500,7 +500,8 @@ export type Command =
   | { cmd: 'vlib_drag'; ids: number[] }
   | { cmd: 'vlib_set_ffmpeg'; path: string | null }
   | { cmd: 'vlib_set_shots'; count: number }
-  | { cmd: 'vlib_reindex' };
+  | { cmd: 'vlib_reindex' }
+  | { cmd: 'vlib_apply_name_tags'; choices: { tag: string; chosen: boolean }[] };
 
 // ---- Video Library (SPEC §19) ----
 
@@ -528,6 +529,17 @@ export interface VlibView {
   error?: string;
 }
 /** One clip (`GET /api/vlib/clips`). */
+/** `GET /api/vlib/name-tags` (SPEC §19.1): a tag the file and folder names suggest. */
+export type NameTagKind = 'source' | 'artist' | 'pack' | 'word';
+export interface NameTag {
+  tag: string;
+  kind: NameTagKind;
+  clips: number;
+  chosen: boolean;
+  /** Not reviewed yet: `chosen` is the default. */
+  new: boolean;
+}
+
 export interface VlibClip {
   id: number;
   root: number | null;

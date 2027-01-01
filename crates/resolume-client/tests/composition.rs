@@ -189,7 +189,6 @@ fn sequence_from(v: &Value, lanes: &[(&str, &[(usize, usize)])]) -> Sequence {
         lanes: lanes
             .iter()
             .map(|(layer, cells)| Lane {
-                opacity: Vec::new(),
                 layer: (*layer).into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::LoopToEnd,

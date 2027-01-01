@@ -2,7 +2,7 @@
 //!
 //! Version handling: the file is read once for its `version` field only, then parsed typed.
 //!
-//! - Version 5 (current, M43): lane `opacity`, the opacity curve of each block's clip (SPEC §20). Otherwise as v4;
+//! - Version 5 (current, M43): step `opacity`, the opacity curve of the step's clip (SPEC §20). Otherwise as v4;
 //!   a v4 file loads unchanged and is written as v5 at the next save.
 //! - Version 4 (release 0.5): `start` is an object (`immediate` / `beat` / `bar` + `bars`);
 //!   optional `sections`, lane and step `transition`, step `when`, `choices`, `pick`, `tie` (SPEC §6).
@@ -49,7 +49,7 @@ pub enum LoadError {
         field: &'static str,
         path: String,
     },
-    #[error("version {version} files have no opacity curves (lane \"opacity\" at {path}); it needs version 5")]
+    #[error("version {version} files have no opacity curves (step \"opacity\" at {path}); it needs version 5")]
     OpacityBeforeV5 { version: u64, path: String },
     #[error("{} problem(s) in sequence file:\n{}", .0.len(), list(.0))]
     Invalid(Vec<ValidationError>),
@@ -217,17 +217,20 @@ impl LegacyFile {
     }
 }
 
-/// Slot lanes (lane `mode`, step `column`) exist from version 3 on.
-/// Where the first lane with an opacity curve is (`deck / sequence / lane n`).
+/// Where the first step with an opacity curve is (`deck / sequence / lane n`).
 fn opacity_path(file: &SeqFile) -> Option<String> {
     file.decks.iter().find_map(|(deck, d)| {
         d.sequences.iter().find_map(|s| {
-            let i = s.lanes.iter().position(|l| !l.opacity.is_empty())?;
+            let i = s
+                .lanes
+                .iter()
+                .position(|l| l.steps.iter().any(|st| !st.opacity.is_empty()))?;
             Some(format!("{deck} / {} / lane {}", s.name, i + 1))
         })
     })
 }
 
+/// Slot lanes (lane `mode`, step `column`) exist from version 3 on.
 fn uses_slot_lanes(file: &SeqFile) -> bool {
     file.decks
         .values()
@@ -298,12 +301,16 @@ mod tests {
             .replace(r#""start":"immediate""#, r#""start":{"mode":"immediate"}"#);
         let f = from_json(&v4).unwrap();
         assert_eq!(f.version, 5);
-        assert!(f.decks["A"].sequences[0].lanes[0].opacity.is_empty());
+        assert!(f.decks["A"].sequences[0].lanes[0]
+            .steps
+            .iter()
+            .all(|s| s.opacity.is_empty()));
         assert!(!to_json(&f).contains("opacity"));
 
+        // A step curve needs version 5.
         let curved = v4.replace(
-            r#""end":"hold","#,
-            r#""end":"hold","opacity":[[0,1],[1,0]],"#,
+            r#"{"clip":null,"length":8}"#,
+            r#"{"clip":{"name":"X"},"length":8,"opacity":[[0,1],[1,0]]}"#,
         );
         assert!(matches!(
             from_json(&curved),
@@ -311,9 +318,34 @@ mod tests {
         ));
         let v5 = curved.replace(r#""version":4"#, r#""version":5"#);
         let f = from_json(&v5).unwrap();
-        let lane = &f.decks["A"].sequences[0].lanes[0];
-        assert_eq!(lane.opacity.len(), 2);
+        let steps = &f.decks["A"].sequences[0].lanes[0].steps;
+        assert_eq!((steps[0].opacity.len(), steps[1].opacity.len()), (2, 0));
         assert_eq!(from_json(&to_json(&f)).unwrap(), f, "round trip");
+
+        // A lane curve (the first v5 builds, 2027-01-01) goes to each step with a clip, and is written per step.
+        let lane_curve = v4
+            .replace(r#""version":4"#, r#""version":5"#)
+            .replace(
+                r#"{"clip":null,"length":8}"#,
+                r#"{"clip":{"name":"X"},"length":8}"#,
+            )
+            .replace(
+                r#""end":"hold","#,
+                r#""end":"hold","opacity":[[0,1],[1,0]],"#,
+            );
+        let f = from_json(&lane_curve).unwrap();
+        let steps = &f.decks["A"].sequences[0].lanes[0].steps;
+        assert_eq!(
+            (steps[0].opacity.len(), steps[1].opacity.len()),
+            (2, 0),
+            "not on the rest"
+        );
+        let json = to_json(&f);
+        assert!(
+            !json.contains(r#""end":"hold","opacity""#),
+            "written per step"
+        );
+        assert_eq!(from_json(&json).unwrap(), f);
 
         let bad = v5.replace("[[0,1],[1,0]]", "[[0,1],[0.5,0]]");
         assert!(

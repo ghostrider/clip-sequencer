@@ -14,6 +14,15 @@ export type MainTab = 'sequencer' | 'patterns' | 'console' | 'luts' | 'stems' | 
 
 export type InfoDialog = 'about' | 'licenses' | 'shortcuts' | 'quit' | 'ffgl';
 
+const CURVES_KEY = 'seq.showCurves';
+function loadShowCurves(): boolean {
+  try {
+    return localStorage.getItem(CURVES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const ON_TOP_KEY = 'seq.onTop';
 function loadOnTop(): boolean {
   try {
@@ -116,6 +125,8 @@ class AppState {
   uiZoom = $state(loadUiZoom());
   /** Desktop app only: the window stays above other windows; remembered and set again at the next start. */
   onTop = $state(loadOnTop());
+  /** The opacity curve strips under the lanes (SPEC §20); remembered. */
+  showCurves = $state(loadShowCurves());
 
   /** Deck tab being shown (see `deckKey`); `null` = follow the live deck. */
   viewDeckKey = $state<string | null>(null);
@@ -261,6 +272,15 @@ class AppState {
   }
 
   /** View menu of the browser UI: `step` in 10 % steps, `null` resets. */
+  setShowCurves(on: boolean) {
+    this.showCurves = on;
+    try {
+      localStorage.setItem(CURVES_KEY, on ? '1' : '0');
+    } catch {
+      // not remembered
+    }
+  }
+
   setOnTop(on: boolean) {
     this.onTop = on;
     try {

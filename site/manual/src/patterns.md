@@ -56,10 +56,15 @@ Changes apply while the pattern plays; a new length from the next round.
 
 ## Opacity curve
 
-A row can have an **opacity curve** (the orange line under its blocks): it fades each block's clip in or out, the
-same shape in every block, stretched to the block's length. It sets the clip's own opacity, so the layer fader
-stays yours. Click the row's head, then **Add a curve** in the inspector. Drag a point up or down (the inner ones
-also sideways), double-click the strip to add a point, double-click a point to remove it. When a clip stops, it
-gets its opacity from before back. Curves work the same in the Sequencer.
+Every block can fade its clip in or out with its own **opacity curve**. Click **Opacity** at the top left of the
+timeline: an orange strip appears under every block, flat at 100 % (dashed) until you change it. Drag a point down
+to fade that block's clip (the inner points also move sideways), double-click the strip to add a point, double-click
+a point to remove it. The curve is stretched to the block's length and belongs to that step only; copy and paste
+take it along. It sets the clip's own opacity, so the layer fader stays yours. When a clip stops, it gets its
+opacity from before back. **Remove curve** in the step inspector makes the block flat again. The curves play
+whether the strips are shown or not. It works the same in the Sequencer.
+
+**Pads** whose rows point to a layer the composition doesn't have show ⚠ and the missing layer names; those rows
+don't play. Rename a layer in Resolume and the patterns' rows on it follow the new name.
 
 **To sequence** copies the pattern, with the clips now in its banks, to the Sequencer. The pattern stays as it is.

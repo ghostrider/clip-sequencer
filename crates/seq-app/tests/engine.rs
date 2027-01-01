@@ -3393,7 +3393,7 @@ async fn patterns_are_edited_undone_and_copied_to_a_sequence() {
     h.app.shutdown().await;
 }
 
-/// SPEC §20: a lane's opacity curve sets its block's clip by OSC while the block plays, stretched to the block, and
+/// SPEC §20: a step's opacity curve sets its clip by OSC while the block plays, stretched to the block, and
 /// the clip gets its opacity from before back once it no longer plays.
 #[tokio::test]
 async fn opacity_curve_drives_the_clip_and_puts_it_back() {
@@ -3401,9 +3401,10 @@ async fn opacity_curve_drives_the_clip_and_puts_it_back() {
     use seq_core::opacity::CurvePoint;
     let h = harness().await;
     h.cmd(EngineCommand::Edit {
-        op: EditOp::SetLaneOpacity {
+        op: EditOp::SetStepOpacity {
             seq: SEQ_A,
             lane: 0,
+            index: 0,
             points: vec![CurvePoint::new(0, 1000), CurvePoint::new(1000, 0)],
         },
     });
@@ -3411,7 +3412,7 @@ async fn opacity_curve_drives_the_clip_and_puts_it_back() {
         s.decks
             .iter()
             .flat_map(|d| &d.sequences)
-            .any(|v| v.sequence.id == SEQ_A && !v.sequence.lanes[0].opacity.is_empty())
+            .any(|v| v.sequence.id == SEQ_A && !v.sequence.lanes[0].steps[0].opacity.is_empty())
     })
     .await;
     h.cmd(EngineCommand::Start { seq: SEQ_A });
@@ -3519,5 +3520,20 @@ async fn pat_clips_start_take_over_and_stop_patterns() {
     h.mock.manual_clear(3);
     h.runtime(|r| r.running.is_empty() && r.pending.is_empty())
         .await;
+    h.app.shutdown().await;
+}
+
+/// SPEC §20: a layer renamed in Resolume takes the patterns' lanes on it along.
+#[tokio::test]
+async fn pattern_lanes_follow_a_renamed_layer() {
+    let h = harness().await;
+    make_pattern(&h, PAT, "One", "L1", &[(Some(1), 16)]);
+    h.structure(|s| s.patterns.patterns.len() == 1).await;
+    h.mock.rename_layer(1, "Pictures");
+    let s = h
+        .structure(|s| s.patterns.patterns[0].view.sequence.lanes[0].layer == "Pictures")
+        .await;
+    let res = s.patterns.patterns[0].view.resolution.as_ref().unwrap();
+    assert_eq!(res.lanes[0].layer, "ok", "found under its new name");
     h.app.shutdown().await;
 }

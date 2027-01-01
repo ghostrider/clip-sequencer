@@ -160,6 +160,18 @@
       ⌒ Tie to the step before: continue its clip, don't restart it
     </label>
     <div style="display:flex;flex-direction:column;gap:4px">
+      <span class="meta">Opacity curve · this step's clip</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        {#if step.opacity?.length}
+          <span class="meta mono">{step.opacity.length} points, lowest {Math.round(Math.min(...step.opacity.map((p) => p[1])) * 100)} %</span>
+          <button class="btn" onclick={() => view && sel && app.edit({ op: 'set_step_opacity', seq: view.sequence.id, lane: sel.lane, index: sel.index, points: [] })}>Remove curve</button>
+        {:else}
+          <span class="meta">None: full opacity.</span>
+        {/if}
+        {#if !app.showCurves}<button class="btn" onclick={() => app.setShowCurves(true)}>Show curves</button>{/if}
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px">
       <span class="meta">Transition · how the clip comes in</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <select class="pill-select" style="max-width:none" aria-label="Transition" value={step.transition ? 'own' : 'inherit'}
@@ -420,15 +432,11 @@
         {/if}
       </div>
       <div style="display:flex;flex-direction:column;gap:4px">
-        <span class="meta">Opacity curve · each block's clip, stretched to the block</span>
+        <span class="meta">Opacity curves · per step</span>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          {#if lane.opacity?.length}
-            <button class="btn" onclick={() => laneEdit({ op: 'set_lane_opacity', points: [] })}>Remove curve</button>
-          {:else}
-            <button class="btn" onclick={() => laneEdit({ op: 'set_lane_opacity', points: [[0, 1], [1, 1]] })}>Add a curve</button>
-          {/if}
+          <button class="btn" aria-pressed={app.showCurves} onclick={() => app.setShowCurves(!app.showCurves)}>{app.showCurves ? 'Hide curves' : 'Show curves'}</button>
         </div>
-        <span class="meta">{lane.opacity?.length ? 'Drag the points under the blocks · double-click adds a point, double-click a point removes it. The clips get their opacity back when they stop.' : "None: the app doesn't touch the clips' opacity."}</span>
+        <span class="meta">Shown under every block (the Opacity button above the lanes): drag a point down to fade that step's clip.</span>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         {#if !pattern}

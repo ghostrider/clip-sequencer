@@ -71,7 +71,7 @@ The log shows each restore: `transition on BG restored (0.0 s, Alpha)`. With **L
 
 ## Opacity curve
 
-Besides transitions, a lane can have an **opacity curve**: select the lane head and click **Add a curve**. The
-curve runs under the lane's blocks and sets each block's clip opacity while the block plays, stretched to the
-block (see [Patterns](patterns.md#opacity-curve) for the handles). A running sequence keeps the curve it started
+Besides transitions, every step can have an **opacity curve**: click **Opacity** at the top left of the timeline and
+drag a point under the block. The curve sets that step's clip opacity while it plays, stretched to the step (see
+[Patterns](patterns.md#opacity-curve) for the handles). A running sequence keeps the curve it started
 with; restart it to hear a changed one.

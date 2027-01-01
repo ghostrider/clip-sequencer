@@ -995,11 +995,11 @@ impl Engine {
                     return;
                 };
                 let mut layers = index.layers.clone();
-                let changed = layers
+                let old = layers
                     .iter_mut()
                     .find(|l| l.id == layer_id && l.name != name)
-                    .map(|l| l.name = name.to_owned())
-                    .is_some();
+                    .map(|l| std::mem::replace(&mut l.name, name.to_owned()));
+                let changed = old.is_some();
                 let new = CompositionIndex::new(
                     index.composition.clone(),
                     index.decks.clone(),
@@ -1015,6 +1015,9 @@ impl Engine {
                     self.structure_dirty = true;
                 }
                 self.index = Some(new);
+                if let Some(old) = old {
+                    self.patterns_layer_renamed(&old, name);
+                }
             }
             ParamTarget::Tempo => {
                 let Some(bpm) = value.as_f64() else { return };
