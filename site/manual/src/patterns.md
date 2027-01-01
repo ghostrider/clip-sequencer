@@ -41,4 +41,12 @@ move blocks, Alt-drag to copy. Differences:
 
 Changes apply while the pattern plays; a new length from the next round.
 
+## Opacity curve
+
+A row can have an **opacity curve** (the orange line under its blocks): it fades each block's clip in or out, the
+same shape in every block, stretched to the block's length. It sets the clip's own opacity, so the layer fader
+stays yours. Click the row's head, then **Add a curve** in the inspector. Drag a point up or down (the inner ones
+also sideways), double-click the strip to add a point, double-click a point to remove it. When a clip stops, it
+gets its opacity from before back. Curves work the same in the Sequencer.
+
 **To sequence** copies the pattern, with the clips now in its banks, to the Sequencer. The pattern stays as it is.

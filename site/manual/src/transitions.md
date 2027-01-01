@@ -68,3 +68,10 @@ A step's label turns red with ⚠, and the step inspector says why, when:
 
 The log shows each restore: `transition on BG restored (0.0 s, Alpha)`. With **Log debug messages** on
 (Preferences → Log), every value sent is logged too.
+
+## Opacity curve
+
+Besides transitions, a lane can have an **opacity curve**: select the lane head and click **Add a curve**. The
+curve runs under the lane's blocks and sets each block's clip opacity while the block plays, stretched to the
+block (see [Patterns](patterns.md#opacity-curve) for the handles). A running sequence keeps the curve it started
+with; restart it to hear a changed one.

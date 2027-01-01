@@ -295,3 +295,15 @@ button.pill { cursor: pointer; font: inherit; }
 .pattern-beyond { position: absolute; top: 0; bottom: 0; right: 0; z-index: 2; pointer-events: none; background: color-mix(in srgb, var(--bg) 70%, transparent); border-left: 2px solid var(--line-strong); }
 .mode-switch.ph { align-self: flex-start; }
 .mode-switch.ph button { font-size: 14px; padding: 5px 12px; }
+
+/* Opacity curve under a lane's blocks (SPEC §20). */
+.grid { --curve-h: 30px; }
+.lane.curved, .lanehead.curved { height: calc(var(--lane-h) + var(--curve-h) + 6px); }
+.lane.curved { padding-bottom: calc(8px + var(--curve-h) + 6px); }
+.curve-strip { position: absolute; left: 0; right: 0; bottom: 6px; height: var(--curve-h); pointer-events: none; }
+.curve-block { position: absolute; top: 0; height: 100%; pointer-events: auto; cursor: copy; background: color-mix(in srgb, var(--curve) 7%, transparent); border-radius: var(--radius-sm); }
+.curve-block svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.curve-block .area { fill: var(--curve); fill-opacity: .22; }
+.curve-block .line { fill: none; stroke: var(--curve); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.curve-pt { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--bg); border: 2px solid var(--curve); cursor: grab; touch-action: none; }
+.curve-pt:hover, .curve-pt.active { background: var(--curve); }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, PLACEHOLDERS, SIXTEENTHS_PER_BAR, SNAP_SIXTEENTHS, TICKS_PER_SIXTEENTH, formatLength, layerLabel, isRest, isSlotLane, whenLabel, whenWarning } from '../lib/app.svelte';
-  import type { DeckView, Lane, PatternView, SequenceView, Step, LaneEnd, StepResolution } from '../lib/types';
+  import type { CurvePoint, DeckView, Lane, PatternView, SequenceView, Step, LaneEnd, StepResolution } from '../lib/types';
   import { FADE_LENGTHS, fadeLabel, fadeLength, fadeWarnings, stepFade } from '../lib/fade';
 
   /** `pattern`: the view is a pattern's (SPEC §20): placeholders A–D with their bank, a fixed length. */
@@ -287,6 +287,87 @@
     return [mode, end.split(' ')[0].toLowerCase(), fade].filter(Boolean).join(' · ');
   }
 
+  // ---- opacity curve (SPEC §20): under each block, stretched to it; the points are shared by the lane's blocks ----
+
+  /** Height of the curve strip in px (CSS `--curve-h`). */
+  const CURVE_H = 30;
+  let curveDrag = $state<{ lane: number; index: number; points: CurvePoint[]; el: HTMLElement; moved: boolean } | null>(null);
+
+  function curveOf(li: number, lane: Lane): CurvePoint[] {
+    return curveDrag?.lane === li ? curveDrag.points : (lane.opacity ?? []);
+  }
+  /** As the engine does (`seq_core::opacity::value_at`): eased between points. */
+  function curveValue(points: CurvePoint[], x: number): number {
+    if (!points.length) return 1;
+    if (x <= points[0][0]) return points[0][1];
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]];
+      if (x <= b[0]) {
+        const span = b[0] - a[0];
+        if (span <= 0) return b[1];
+        const t = (x - a[0]) / span;
+        return a[1] + (b[1] - a[1]) * (1 - Math.cos(Math.PI * t)) / 2;
+      }
+    }
+    return points[points.length - 1][1];
+  }
+  /** SVG path of the curve over a block `w` px wide; `area` closes it to the bottom. */
+  function curvePath(points: CurvePoint[], w: number, area: boolean): string {
+    const n = Math.max(8, Math.min(160, Math.round(w / 3)));
+    let d = '';
+    for (let i = 0; i <= n; i++) {
+      const x = i / n;
+      d += `${i ? 'L' : 'M'}${(x * w).toFixed(1)},${((1 - curveValue(points, x)) * CURVE_H).toFixed(1)}`;
+    }
+    return area ? `${d}L${w},${CURVE_H}L0,${CURVE_H}Z` : d;
+  }
+  const round3 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+  /** Place and value under the pointer in a block of the strip. */
+  function curveAt(el: HTMLElement, e: PointerEvent | MouseEvent): CurvePoint {
+    const r = el.getBoundingClientRect();
+    return [round3((e.clientX - r.left) / r.width), round3(1 - (e.clientY - r.top) / r.height)];
+  }
+  function sendCurve(li: number, points: CurvePoint[]) {
+    app.edit({ op: 'set_lane_opacity', seq: seq.id, lane: li, points });
+  }
+  function curveDown(e: PointerEvent, li: number, index: number, lane: Lane) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const el = (e.currentTarget as HTMLElement).parentElement as HTMLElement;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    curveDrag = { lane: li, index, points: (lane.opacity ?? []).map((p) => [p[0], p[1]] as CurvePoint), el, moved: false };
+  }
+  function curveMove(e: PointerEvent) {
+    const d = curveDrag;
+    if (!d) return;
+    const [at, value] = curveAt(d.el, e);
+    const last = d.points.length - 1;
+    // The first and the last point stay at the block's start and end; the others stay between their neighbours.
+    const x = d.index === 0 ? 0 : d.index === last ? 1 : Math.min(d.points[d.index + 1][0], Math.max(d.points[d.index - 1][0], at));
+    d.points[d.index] = [x, value];
+    d.moved = true;
+  }
+  function curveUp() {
+    const d = curveDrag;
+    curveDrag = null;
+    if (d?.moved) sendCurve(d.lane, d.points);
+  }
+  /** Double-click on the strip: a point there, on the curve's line if near it, else where clicked. */
+  function curveAdd(e: MouseEvent, li: number, lane: Lane) {
+    const points = lane.opacity ?? [];
+    if (points.length >= 32) return;
+    const [at, value] = curveAt(e.currentTarget as HTMLElement, e);
+    if (at <= 0 || at >= 1) return;
+    const i = points.findIndex((p) => p[0] > at);
+    sendCurve(li, [...points.slice(0, i), [at, value], ...points.slice(i)]);
+  }
+  function curveRemove(e: MouseEvent, li: number, index: number, lane: Lane) {
+    e.stopPropagation();
+    const points = lane.opacity ?? [];
+    if (index === 0 || index === points.length - 1) return;
+    sendCurve(li, points.filter((_, i) => i !== index));
+  }
+
   // ---- patterns: the bank in the lane head (SPEC §20) ----
 
   /** The four clips of a lane's bank. */
@@ -383,7 +464,7 @@
         {@const rlane = run?.lanes[li]}
         <!-- The lane head (SPEC §9.3): layer, state, M/S while running and a summary; the rest is in the
              lane inspector (click the head). -->
-        <div class="lanehead" class:bad={res && res.layer !== 'ok'} class:selected={app.selectedLane === li && !app.selectedStep}
+        <div class="lanehead" class:curved={!!lane.opacity?.length} class:bad={res && res.layer !== 'ok'} class:selected={app.selectedLane === li && !app.selectedStep}
           class:lane-dragged={laneDrag?.active && laneDrag.from === li}
           class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
           role="button" tabindex="-1" title={pattern ? "Click: this layer's settings in the inspector · the order is Resolume's" : 'Click: lane settings in the inspector · drag up or down: move the lane'}
@@ -488,7 +569,7 @@
       {#each seq.lanes as lane, li (li)}
         {@const res = view.resolution?.lanes[li]}
         {@const rl = run?.lanes[li]}
-        <div class="lane" role="list" class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
+        <div class="lane" role="list" class:curved={!!lane.opacity?.length} class:drop-above={laneDrop(li) === 'above'} class:drop-below={laneDrop(li) === 'below'}
           class:lane-dragged={laneDrag?.active && laneDrag.from === li} ondragover={(e) => onDragOver(e, li)} ondragleave={() => (dropAt = null)} ondrop={(e) => onDrop(e, li)}>
           {#each lane.steps as step, si (si)}
             {@const r = res?.steps[si]}
@@ -589,6 +670,32 @@
             </div>
           {/each}
           {#if dropAt?.lane === li && dropAt.index === lane.steps.length}<div class="slot drop-before" style:width="8px"></div>{/if}
+          {#if lane.opacity?.length}
+            {@const pts = curveOf(li, lane)}
+            {@const starts = stepStarts(lane)}
+            <div class="curve-strip" aria-label={`Opacity curve of ${lane.layer}`}>
+              {#each lane.steps as step, si (si)}
+                {#if !(isRest(step) || res?.steps[si]?.state === 'empty')}
+                  {@const w = Math.max(4, len(li, si, step) * zoom - 2)}
+                  <div class="curve-block" role="presentation" style:left={`${starts[si] * zoom}px`} style:width={`${w}px`}
+                    title="Opacity of this block's clip · drag a point · double-click: add a point" ondblclick={(e) => curveAdd(e, li, lane)}>
+                    <svg viewBox={`0 0 ${w} ${CURVE_H}`} preserveAspectRatio="none" aria-hidden="true">
+                      <path class="area" d={curvePath(pts, w, true)} />
+                      <path class="line" d={curvePath(pts, w, false)} />
+                    </svg>
+                    {#each pts as p, pi (pi)}
+                      <span class="curve-pt" class:active={curveDrag?.lane === li && curveDrag.index === pi} role="slider" tabindex="-1"
+                        aria-label={`Point ${pi + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p[1] * 100)}
+                        title={`${Math.round(p[1] * 100)} % at ${Math.round(p[0] * 100)} % of the block${pi > 0 && pi < pts.length - 1 ? ' · double-click removes it' : ''}`}
+                        style:left={`${p[0] * 100}%`} style:top={`${(1 - p[1]) * 100}%`}
+                        onpointerdown={(e) => curveDown(e, li, pi, lane)} onpointermove={curveMove} onpointerup={curveUp}
+                        onpointercancel={() => (curveDrag = null)} ondblclick={(e) => curveRemove(e, li, pi, lane)}></span>
+                    {/each}
+                  </div>
+                {/if}
+              {/each}
+            </div>
+          {/if}
           {#if lane.steps.length === 0 && dropAt?.lane !== li}
             <div class="hint" style="align-self:center;padding:0 10px">
               {pattern ? 'empty: this layer is left alone · drag A–D here or click one' : isSlotLane(lane) ? 'drop clips here: each step plays its column' : 'drop clips here'}

@@ -579,9 +579,13 @@ Decks tab first.
 - [ ] Live with Resolume: takeover on the bar, bank change, transitions, clips that take long to start.
 
 ## M43 — Opacity curve per lane, on the clip (SPEC §20 "Not yet", planned; on the clip decided 2027-01-01)
-- [ ] Probe: opacity of a clip and of a layer, ~30 values per second, by WebSocket and by OSC: smooth? Does each
-      value cause a composition push (as for transitions, notes §19)?
-- [ ] Then: format (sequence file too), scheduler, the curve under each lane of the timeline.
+- [x] Probe: opacity of a clip and of a layer, ~30 values per second, by WebSocket and by OSC: smooth? Does each
+      value cause a composition push (as for transitions, notes §19)? Smooth, no pushes, both ways (notes §21).
+- [x] Then: format v5 (lane `opacity`, sequences and `patterns.json` v2), step position in the scheduler's lane
+      status, the engine sending by OSC and putting the clip's opacity back, the curve under each lane of the
+      timeline (Sequencer and Patterns); unit, mock and browser tests.
+- [ ] Live with Resolume: a curve on a pattern and on a sequence, fade out with a transition, the clip's opacity
+      after stop.
 
 ## M41 — Pro DJ Link direct: Pioneer without the Bridge (requested by Uli 2026-12-30, SPEC §18, notes `docs/prodjlink-notes.md`)
 - [x] `deck-link::prolink::packets`: CDJ status, precise position, beat, on-air, mixer status; unit tests.

@@ -419,6 +419,17 @@
           <span class="meta">{anyOwn ? "Steps without their own transition get the layer's original." : "None: the app doesn't touch this layer's transition."}</span>
         {/if}
       </div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <span class="meta">Opacity curve · each block's clip, stretched to the block</span>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          {#if lane.opacity?.length}
+            <button class="btn" onclick={() => laneEdit({ op: 'set_lane_opacity', points: [] })}>Remove curve</button>
+          {:else}
+            <button class="btn" onclick={() => laneEdit({ op: 'set_lane_opacity', points: [[0, 1], [1, 1]] })}>Add a curve</button>
+          {/if}
+        </div>
+        <span class="meta">{lane.opacity?.length ? 'Drag the points under the blocks · double-click adds a point, double-click a point removes it. The clips get their opacity back when they stop.' : "None: the app doesn't touch the clips' opacity."}</span>
+      </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         {#if !pattern}
         <button class="btn" disabled={li === 0} onclick={() => view && app.moveLane(view.sequence.id, li, li - 1)}>▲ Move up</button>

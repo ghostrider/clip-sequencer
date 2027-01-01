@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Opacity curve** per lane, in Patterns and in the Sequencer: fades each block's clip (its own opacity, not the
+  layer's), stretched to the block; drag points under the blocks. Sequence files become version 5 (older ones load
+  unchanged; the old file is kept as a backup when it is first saved), `patterns.json` version 2.
 - **Always on top** (desktop app): 📌 On top in the menu bar, or View → Always on top, keeps the window above
   Resolume. Remembered for the next start.
 - **Patterns tab** (Ctrl+8): rhythms over several layers with the placeholders A–D. A click on a pad shows it for editing;
