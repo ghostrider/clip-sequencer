@@ -1,0 +1,20 @@
+[package]
+name = "djm-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+publish.workspace = true
+description = "Test tool for Pro DJ Link: DJM faders and VU, CDJ status, positions, tracks and waveforms, as the PRO DJ LINK Bridge or as a player; also fake devices to test it without hardware"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+deck-link = { path = "../../crates/deck-link" }
+netdev = "0.48.1"
+socket2 = "0.6"
+tokio.workspace = true
+serde_json.workspace = true

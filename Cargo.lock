@@ -1067,6 +1067,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "djm-probe"
+version = "0.6.1-dev"
+dependencies = [
+ "anyhow",
+ "clap",
+ "deck-link",
+ "netdev",
+ "serde_json",
+ "socket2",
+ "tokio",
+]
+
+[[package]]
 name = "dlopen2"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

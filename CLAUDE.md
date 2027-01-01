@@ -83,6 +83,9 @@ Interaction rules are in `docs/SPEC.md` §9; where the mockup and the spec disag
 - Headless test run: `cargo run -p seq-app -- --midi-port "Default App Loopback (B)" --start "<sequence>" --exit-when-done`
 - Release: `powershell -ExecutionPolicy Bypass -File scripts\release.ps1` → `release\seq-app.exe`, `seq-app-cli.exe` and the
   portable zip `clip-sequencer-<version>-windows-x64.zip` (+ `.sha256`). Portable only, no installer (M12).
+- Pro DJ Link test tool (not the app): `cargo run --release -p djm-probe -- [--as bridge|player] [--profile auto|e4|f9|c0]`
+  DJM faders/VU, CDJ status, positions, tracks and waveforms (NFS); logs, .jsonl packet record and track JSON in the
+  current folder. Offline: `djm-probe --simulate [--sim-x-needs-bridge]` plus `djm-probe --iface-ip 127.0.0.1 --broadcast 127.0.0.2`.
 - Long-run test: `cargo run --release -p seq-app --example soak -- "Default App Loopback (B)" <minutes>`
   (with clock_gen running)
 - Run: `cargo run -p seq-app -- --midi-port "Clock Shifter" --resolume-host 127.0.0.1`

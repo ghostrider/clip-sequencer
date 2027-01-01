@@ -12,6 +12,7 @@ members = [
     "crates/seq-app",
     "tools/resolume-probe",
     "tools/mock-resolume",
+    "tools/djm-probe",
 ]
 
 [workspace.package]
