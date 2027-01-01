@@ -453,3 +453,23 @@ layer's last connected clip that no `Connected` on the same layer follows within
 switch sends both together); with a fade it arrives one fade later, so the press was at that time minus the
 layer's duration. A `Disconnected` while another clip of the layer is connected is the end of a fade, nothing to
 record.
+
+## 21. Opacity of a clip and of a layer, ~30 values a second (probed for M43, 2027-01-01, Arena 7.29.0)
+
+Can the app drive an opacity curve? Layer 1 of `Sylvester` (deck `tiger`), a connected 4K movie clip. Per scene 60
+values, 1 → 0 → 1 (cosine), one every 33 ms; both opacity params subscribed. Script
+`tools/resolume-probe/scripts/m43_opacity.py <layer> <clip>`; logs `docs/samples/m43-<scene>.jsonl`.
+
+| Send | Result | Status |
+|---|---|---|
+| WS `set` `/parameter/by-id/<clip video.opacity id>` (REST `clip.video.opacity`, `ParamRange` 0–1) | each value taken: `parameter_set` (old value), then `parameter_update` to subscribers; 58 updates for 60 values (first and last equal the value before: no update) | ✅ `m43-ws-clip` |
+| WS `set` by id of `layer.video.opacity` | the same | ✅ `m43-ws-layer` |
+| OSC `/composition/layers/{L}/clips/{C}/video/opacity` float | each value taken (`parameter_update` per value, no answer of its own) | ✅ `m43-osc-clip` |
+| OSC `/composition/layers/{L}/video/opacity` float | the same | ✅ `m43-osc-layer` |
+| WS `set` by path `/composition/layers/{L}/clips/{C}/video/opacity` | `{"error":"Invalid parameter path"}` for every value: by id only (as §5.2 for the layer) | ✅ `m43-ws-clip-path` |
+| Composition push after an opacity value | **none**, neither by WS nor by OSC (unlike transition duration / blend mode, §19) | ✅ all scenes |
+| Spacing of the updates | median 33–35 ms, max 67–70 ms (the sender's sleep on Windows), the same for WS and OSC | ✅ |
+| Smooth on the output? | **yes**, watched by Uli: no steps, no stutter (WS and OSC) | ✅ |
+
+Consequences (SPEC §20, M43): an opacity curve can be sent at 30 values a second by WS (by id) or by OSC without
+composition pushes. The clip's opacity is its own parameter, so a curve on the clip leaves the layer fader alone.
