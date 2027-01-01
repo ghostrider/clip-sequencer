@@ -61,8 +61,12 @@ pub enum PatternCommand {
         id: Uuid,
         new: Uuid,
     },
-    /// Adds the patterns to begin with, on the layers of the live deck.
-    StarterSet,
+    /// Adds the patterns to begin with. `layers`: for pictures, overlay and effects ("" = none); without it the
+    /// lowest three of the live deck.
+    StarterSet {
+        #[serde(default)]
+        layers: Vec<String>,
+    },
     Undo,
     Redo,
 }
@@ -295,9 +299,17 @@ impl Engine {
                     p.sequence = s.clone();
                 }
             }
-            PatternCommand::StarterSet => {
-                let layers = self.starter_layers();
-                if layers.is_empty() {
+            PatternCommand::StarterSet { layers } => {
+                let layers = if layers.is_empty() {
+                    self.starter_layers()
+                } else {
+                    let known = self.pattern_layers();
+                    if let Some(l) = layers.iter().find(|l| !l.is_empty() && !known.contains(l)) {
+                        return Err(format!("no layer {l:?} with a name of its own"));
+                    }
+                    layers
+                };
+                if layers.iter().all(String::is_empty) {
                     return Err("the live deck has no layer with a name of its own".into());
                 }
                 for mut p in pattern::starter_set(&layers, Uuid::new_v4) {

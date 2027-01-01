@@ -208,7 +208,7 @@ export type PatternDo =
   | { do: 'set_bank'; layer: string; bank: number }
   | { do: 'edit'; op: EditOp }
   | { do: 'to_sequence'; id: Uuid; new: Uuid }
-  | { do: 'starter_set' }
+  | { do: 'starter_set'; layers: string[] }
   | { do: 'undo' }
   | { do: 'redo' };
 

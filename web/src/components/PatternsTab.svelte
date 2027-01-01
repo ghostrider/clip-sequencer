@@ -49,6 +49,12 @@
     app.selectedSeq = seq;
   }
 
+  // Starter patterns: which layer plays what; until chosen, the lowest three of the live deck.
+  const STARTER = ['Pictures', 'Overlay', 'Effects'];
+  let usable = $derived(app.laneLayers.filter((l) => !l.ambiguous && !l.name.includes('#')).map((l) => l.name));
+  let starterPick = $state<(string | null)[]>([null, null, null]);
+  let starter = $derived(starterPick.map((p, i) => p ?? usable[usable.length - 1 - i] ?? ''));
+
   const bars = (n: number) => `${n} ${n === 1 ? 'bar' : 'bars'}`;
 
   /** A pad's picture: per lane its blocks up to the pattern's length, as shares of it. */
@@ -106,8 +112,18 @@
     <div class="empty">
       <strong>No patterns yet</strong>
       <span>A pattern is a rhythm over several layers. Its blocks A–D play the four clips of a bank: columns 1–4 of a layer, 5–8, and so on.</span>
-      <button class="btn primary" onclick={() => app.pattern({ do: 'starter_set' })}>Add the starter patterns</button>
-      <span class="hint">They use the lowest three named layers; you can change the layers afterwards.</span>
+      <div class="starter">
+        {#each STARTER as what, i (what)}
+          <label>{what}
+            <select value={starter[i]} onchange={(e) => (starterPick[i] = (e.currentTarget as HTMLSelectElement).value)}>
+              <option value="">none</option>
+              {#each usable as l (l)}<option value={l} disabled={l !== starter[i] && starter.includes(l)}>{l}</option>{/each}
+            </select>
+          </label>
+        {/each}
+      </div>
+      <button class="btn primary" disabled={starter.every((l) => !l)} onclick={() => app.pattern({ do: 'starter_set', layers: [...starter] })}>Add the starter patterns</button>
+      <span class="hint">Patterns find their layers by name: use the same layer names in every composition. You can change a row's layer at any time.</span>
     </div>
   {/if}
 
@@ -150,7 +166,10 @@
   .patterns { flex: 999 1 560px; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; font-size: 14px; }
   .big { font-size: 14px; margin: auto; }
   .length { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
-  .length select { font: inherit; padding: 4px 8px; background: var(--control); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+  .starter { display: flex; flex-wrap: wrap; gap: 12px; }
+  .starter label { display: flex; flex-direction: column; gap: 4px; }
+  .starter select { min-width: 130px; }
+  .length select, .starter select { font: inherit; padding: 4px 8px; background: var(--control); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
   .below { display: flex; align-items: center; gap: 14px; }
   .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 560px; padding: 20px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); color: var(--text-2); }
   .empty strong { font-size: 16px; color: var(--text); }

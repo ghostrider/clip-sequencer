@@ -1476,7 +1476,12 @@ lanes. Undo / redo of its own.
 **To sequence.** Copies what plays, with the clips now in the banks' slots as clip lanes (§4.3), to a new sequence of
 the live deck (start: bar, repeat: infinite). Later changes don't touch the pattern.
 
-**Starter patterns.** With no patterns the tab offers eight, on the lowest three layers that have a name of their own.
+**Layers are found by name** (decided 2027-01-01): by convention the layers are called the same in every composition;
+keeping to that is up to the user. Each lane's layer is chosen in its head, also while it plays. A lane whose layer is
+missing is shown as missing and doesn't play; the others do.
+
+**Starter patterns.** With no patterns the tab offers eight, for pictures, overlay and effects; the user chooses the
+layer of each (suggested: the lowest three that have a name of their own).
 
 **File.** `<data-dir>/patterns.json`: `{ "version": 1, "patterns": [{ "bars", "sequence" }], "banks": { composition:
 { layer: bank } } }`. `sequence` has the form of §6 with slot lanes whose columns are 1–4; banks count from 0. The
@@ -1488,4 +1493,4 @@ error }`. Command `pattern` with `do`: `start`, `stop`, `new`, `duplicate`, `del
 
 **Not yet:** the opacity curve per lane (needs a probe of how often Resolume takes an opacity value, by WebSocket and
 OSC, and a field in the sequence file so that "To sequence" keeps it), half / double speed, shuffle, clips from the
-Video Library into a bank, MIDI pads, a layer given by role instead of name.
+Video Library into a bank, MIDI pads.

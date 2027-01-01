@@ -303,7 +303,7 @@ fn beats(line: &str) -> Vec<Step> {
 }
 
 /// The patterns to begin with. `layers`: the layers to play on, bottom one first (pictures, overlay, effects);
-/// with fewer layers the patterns have fewer lanes.
+/// with fewer layers, or an empty name for one, the patterns have fewer lanes.
 pub fn starter_set(layers: &[String], mut new_id: impl FnMut() -> Uuid) -> Vec<Pattern> {
     // Name, bars, lines for the bottom, the middle and the top layer.
     const SET: [(&str, u32, [&str; 3]); 8] = [
@@ -325,7 +325,7 @@ pub fn starter_set(layers: &[String], mut new_id: impl FnMut() -> Uuid) -> Vec<P
             let lanes: Vec<Lane> = layers
                 .iter()
                 .zip(lines)
-                .filter(|(_, line)| !line.is_empty())
+                .filter(|(layer, line)| !layer.is_empty() && !line.is_empty())
                 .map(|(layer, line)| Lane {
                     steps: beats(line),
                     ..new_lane(layer.clone())
@@ -422,6 +422,14 @@ mod tests {
         p.sort_lanes(&["FX".into(), "MID".into(), "BG".into()]);
         let order: Vec<&str> = p.sequence.lanes.iter().map(|l| l.layer.as_str()).collect();
         assert_eq!(order, ["FX", "BG", "gone"]);
+    }
+
+    #[test]
+    fn starter_set_leaves_out_a_layer_without_a_name() {
+        let layers = ["BG".to_owned(), String::new(), "FX".to_owned()];
+        for p in starter_set(&layers, || Uuid::from_u128(1)) {
+            assert!(p.sequence.lanes.iter().all(|l| !l.layer.is_empty()));
+        }
     }
 
     #[test]

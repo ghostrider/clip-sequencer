@@ -3316,6 +3316,25 @@ async fn patterns_play_their_banks_and_replace_each_other_on_the_bar() {
 #[tokio::test]
 async fn patterns_are_edited_undone_and_copied_to_a_sequence() {
     let h = harness().await;
+    // Chosen layers; one that isn't there is refused.
+    h.cmd(pattern_cmd(
+        json!({"do": "starter_set", "layers": ["L1", "nope", ""]}),
+    ));
+    h.runtime(|r| r.notices.iter().any(|n| n.contains("nope")))
+        .await;
+    h.cmd(pattern_cmd(
+        json!({"do": "starter_set", "layers": ["L2", "", "L3"]}),
+    ));
+    let s = h.structure(|s| !s.patterns.patterns.is_empty()).await;
+    assert!(s.patterns.patterns.iter().all(|p| p
+        .view
+        .sequence
+        .lanes
+        .iter()
+        .all(|l| l.layer == "L2" || l.layer == "L3")));
+    h.cmd(pattern_cmd(json!({"do": "undo"})));
+    h.structure(|s| s.patterns.patterns.is_empty()).await;
+
     h.cmd(pattern_cmd(json!({"do": "starter_set"})));
     let s = h.structure(|s| s.patterns.patterns.len() >= 6).await;
     let p = &s.patterns.patterns[0];

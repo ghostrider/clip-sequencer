@@ -16,7 +16,14 @@ A is the first of the four. Put clips that go together next to each other, and y
 - Change the bank while it plays: each layer goes on with the new clips from its next block.
 - **M** and **S** mute or solo a layer. Layers that aren't in the pattern are left alone.
 
-Layers need a name of their own in Resolume. The first time, **Add the starter patterns** gives you eight to begin with.
+## Layers
+
+Patterns find their layers by **name**. Give your layers the same names in every composition, and your patterns work in
+all of them. The list at the start of a row chooses its layer, also while the pattern plays. A layer that isn't in the
+composition is marked as missing; the other rows still play.
+
+The first time, choose the layers for pictures, overlay and effects and click **Add the starter patterns**: eight
+patterns to begin with.
 
 ## Editing
 
