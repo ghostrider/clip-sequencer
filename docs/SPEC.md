@@ -1468,6 +1468,56 @@ each clip (score 1). Tags by hand (§19, `tags`) are untouched, so a removed nam
 the name tags are put again with the stored choices (new clips, renamed files); tags not chosen or not reviewed yet
 (shown as *new* the next time) are left off.
 
+### 19.2 Make loop (M45, decided 2027-01-01)
+
+Turns a clip into a new file that loops without a jump, by crossfading its end into its beginning. The result is a
+DXV3 clip next to the original, dragged into Resolume like any other; the original is never changed.
+
+**Calculation (pure, `vlib::looper`).** N = frames of the clip (packets counted, not from rounded seconds); fps =
+its rational frame rate; D = overlap in frames = round(overlap s × fps), limited to 1 … ⌊N/2⌋ (the dialog shows the
+value really used). Output: source frames D … N−1, whose last D fade linearly into source frames 0 … D−1; length
+N − D frames. It ends near source frame D−1 and starts at D, so the seam has normal motion; speed is unchanged.
+xfade `duration` = D / fps, `offset` = (N − 2D) / fps, as decimals (xfade refuses fractions). Example: 10 s at
+25 fps, overlap 2.5 s → D = 63, loop 7.48 s.
+
+**ffmpeg** (arguments as a list, no shell): `-v error -n -i IN -an -filter_complex "[0:v]format=gbrp,split[a][b];
+[a]trim=start_frame=D,setpts=PTS-STARTPTS[m];[b]trim=end_frame=D,setpts=PTS-STARTPTS[h];
+[m][h]xfade=transition=fade:duration=DUR:offset=OFF,format=rgba[v]" -map "[v]" -c:v dxv -format dxt1 TMP`.
+
+**Limits.** ffmpeg's DXV encoder writes only DXT1 (Normal Quality, no alpha): a clip the library found real
+transparency in can't be looped (the action says why). Variable frame rate (avg ≠ r_frame_rate by more than
+0.5 %): refused with a message. An ffmpeg without the DXV encoder: the action is off and says to install a current
+ffmpeg (`winget install Gyan.FFmpeg`). The video is compressed a second time (small quality loss); audio is dropped
+(the dialog says so when the clip has audio); forward looping is assumed.
+
+**Files.** Target `<name>_loop_<seconds>_seconds.mov` in the original's folder (Uli 2027-01-01), the seconds being
+the loop's length with at most 2 decimals and no trailing zeros (`clip_loop_7.48_seconds.mov`, `clip_loop_8_seconds.mov`);
+if taken, `…_seconds_2.mov`, `_3`, … — nothing is ever overwritten (the finished file is linked to its name, which fails if the name exists; on drives without links it is
+renamed only if the name is free). ffmpeg writes `.<target name>.part.mov` (a dot file: the scanner skips it); only
+after ffprobe says codec `dxv` and N − D frames does it get its name. On failure or cancel the temp file is deleted.
+
+**Running.** One job at a time on its own thread, clips one after another, ffmpeg at below-normal priority; nothing
+touches the engine. Progress per clip (ffmpeg's frame count) and overall, Cancel (ffmpeg is stopped, its temp file
+deleted, the clips not done yet are skipped), an error per clip; the others go on. A finished clip is added to the
+store at once (then probed and screenshotted like a new one) with the original's tags as tags by hand, plus `auto-loop` (Uli 2027-01-01: tells made loops from clips that
+loop by themselves).
+
+**"Already loops?"** When the dialog opens, the last frame of each clip is compared with its first (small grey
+frames, mean difference) against the step between its first two frames; a seam no bigger than about a normal step
+gives the hint "probably loops already".
+
+**UI.** Inspector: **Make loop…** (one or more selected clips). Dialog: overlap in seconds (default 2.5, the last
+value remembered), per clip the overlap really used and the loop's length, warnings (limited, audio, alpha, variable
+frame rate, already loops). While it runs: progress and Cancel in the inspector; afterwards the new clips are
+selected.
+
+**Protocol.** `GET /api/vlib/loop-check?ids=1,2` (per clip: frames, fps as `num`/`den`, audio, alpha, variable frame
+rate, already loops, error; and whether the DXV encoder is there); commands `vlib_make_loop { ids, overlap }`,
+`vlib_loop_cancel`; `vlib.looping` (running, done, total, current, frame progress, results per clip: new clip id or
+error).
+
+No change to the sequence file format; swapping the clip inside Resolume is not part of M45.
+
 ## 20. Patterns (M42, decided 2027-01-01)
 
 A **pattern** is a rhythm over several layers with the placeholders **A–D** instead of clips, for building something

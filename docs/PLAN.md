@@ -589,6 +589,21 @@ Decks tab first.
 - [ ] Live with Resolume: a curve on a pattern and on a sequence, fade out with a transition, the clip's opacity
       after stop.
 
+## M45 — Video Library: make a clip loop (requested by Uli 2027-01-01, SPEC §19.2)
+- [x] Pure calculation (frames N, rational fps, overlap → D, xfade duration/offset, output frames, limited
+      overlap); output names `<name>_loop_<seconds>_seconds.mov`, then `_2`, `_3`, …; unit tests (24, 25, 30, 29.97, 59.94 fps, short
+      clips, limited overlap, D = N/2).
+- [x] Probe: exact frame count (packets counted), rational frame rate, variable frame rate, audio; DXV encoder
+      check (`ffmpeg -h encoder=dxv`).
+- [x] Worker: one job at a time on its own thread, ffmpeg at below-normal priority, into a hidden temp file,
+      checked (codec dxv, N − D frames), then renamed; temp file deleted on failure and cancel; one failed clip
+      doesn't stop the rest. The new clip goes into the library with the original's tags plus `auto-loop`.
+- [x] "Already loops?" hint: last frame against the first, compared with a normal frame step.
+- [x] Inspector: Make loop… for one or more clips; dialog with overlap (remembered), length per clip, warnings;
+      progress, cancel, errors per clip; the new clips are selected.
+- [x] Integration test (skipped without ffmpeg): generated moving clip → loop → codec, frame count, first/last
+      frame, seam step ≈ normal step. Tried on a copy of a real DXV clip.
+
 ## M44 — Start patterns from Resolume (requested by Uli 2027-01-01, SPEC §20.1)
 - [x] Engine: `¶` clips on the PAT layer start, take over and stop patterns; cut grace; PAT layer cleared when the
       app starts or stops a pattern; no lanes and no recording on it; `--pat-layer`, `--pat-prefix`.

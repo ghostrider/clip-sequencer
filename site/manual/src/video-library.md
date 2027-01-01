@@ -66,6 +66,19 @@ artists, sources and packs are ticked, and the words found in at least 10 clips.
 get the chosen tags after each scan, and tags that turn up later are marked *new* the next time you open it.
 Tags you added or removed by hand stay as they are.
 
+## Making a clip loop
+
+**Make loop…** in the clip panel (or **Make loops…** with several clips selected) makes a new clip that loops
+without a jump: the end of the clip is crossfaded into its beginning. Choose the overlap (2.5 s to start with; the
+app remembers it); it can be at most half of the clip, and the loop gets shorter by it. The dialog shows each clip's
+new length and warns when a clip probably loops already, has sound (it is dropped) or has transparency (such clips
+can't be made: DXV from ffmpeg has no alpha).
+
+The loop is a new DXV file next to the original, named `<name>_loop_<seconds>_seconds.mov`; the original stays as
+it is and no file is ever overwritten. The clips are made one after another in the background; the clip panel
+shows progress and a Cancel button. The new clips are selected when they are done and get the original's tags plus
+`auto-loop`. It needs an ffmpeg that can write DXV (a current one from `winget install Gyan.FFmpeg`).
+
 ## Into Resolume
 
 In the desktop app, drag cards from the grid onto a slot in Resolume, like files from Explorer. Several selected

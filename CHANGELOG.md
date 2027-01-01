@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Video Library: Make loop…** in the clip panel: a new DXV clip whose end is crossfaded into its beginning, so
+  it loops without a jump (`<name>_loop_<seconds>_seconds.mov`, tagged `auto-loop`); overlap up to half the clip,
+  several clips at once, progress and cancel.
 - **Patterns**: pads show ⚠ with the layers the composition is missing; a layer renamed in Resolume takes the
   patterns' rows on it along.
 - **Video Library: tags from names** (From names… next to Tags): artists (from Artlist file names and artist

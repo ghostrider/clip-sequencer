@@ -7,6 +7,7 @@
 //!   `rev` changes when the clip list does (the UI then fetches `GET /api/vlib/clips` again).
 
 mod db;
+pub mod looper;
 pub mod name_tags;
 pub mod tags;
 mod tools;
@@ -51,6 +52,8 @@ pub struct VlibView {
     pub pending: usize,
     /// Screenshots per clip (Preferences); a clip has its own number until its new ones are made.
     pub shots: u32,
+    /// Make loop (SPEC §19.2): the job that runs or ran last.
+    pub looping: LoopView,
     /// The store could not be opened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -106,6 +109,60 @@ pub struct VideoLibrary {
     shots: AtomicU32,
     /// One 960 px screenshot at a time.
     large: Mutex<()>,
+    /// Make loop: the job's state, its cancel flag, frames written by ffmpeg.
+    looping: Mutex<LoopView>,
+    loop_cancel: AtomicBool,
+    loop_frames: AtomicU64,
+}
+
+/// The Make loop job (SPEC §19.2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct LoopView {
+    pub running: bool,
+    /// Clips finished (made, failed or skipped) and all.
+    pub done: usize,
+    pub total: usize,
+    /// The clip being made: its name, frames written and to write.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    pub frames: u64,
+    pub frames_total: u64,
+    pub results: Vec<LoopResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LoopResult {
+    /// The original clip.
+    pub id: i64,
+    pub name: String,
+    /// The new clip, once made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// What the Make loop dialog needs to know of a clip (`GET /api/vlib/loop-check`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct LoopCheck {
+    pub id: i64,
+    pub name: String,
+    pub frames: u64,
+    pub num: u64,
+    pub den: u64,
+    pub audio: bool,
+    /// Real transparency found when it was indexed: DXT1 would lose it.
+    pub alpha: bool,
+    pub variable: bool,
+    /// Last frame against the first: no bigger than a normal step.
+    pub loops_already: bool,
+    /// Mean grey difference last → first frame, and first → second (0–255).
+    pub seam: f64,
+    pub step: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// A tag the names suggest, as the UI gets it (`GET /api/vlib/name-tags`).
@@ -185,6 +242,9 @@ impl VideoLibrary {
             tools: Mutex::new((configured, found)),
             shots: AtomicU32::new(shots),
             large: Mutex::new(()),
+            looping: Mutex::new(LoopView::default()),
+            loop_cancel: AtomicBool::new(false),
+            loop_frames: AtomicU64::new(0),
         });
         let weak = Arc::downgrade(&lib);
         std::thread::Builder::new()
@@ -271,7 +331,12 @@ impl VideoLibrary {
             configured: configured.map(|p| p.display().to_string()),
             error: tools.err(),
         };
+        let mut looping = self.looping.lock().unwrap().clone();
+        if looping.running {
+            looping.frames = self.loop_frames.load(Ordering::Relaxed);
+        }
         let mut v = VlibView {
+            looping,
             scan: self.scan.lock().unwrap().clone(),
             ffmpeg,
             rev: self.rev.load(Ordering::SeqCst),
@@ -990,6 +1055,260 @@ impl VideoLibrary {
         }
     }
 
+    // ---- Make loop (M45, SPEC §19.2) ----
+
+    /// Whether ffmpeg is there and can write DXV: `Err` says what to do.
+    pub fn loop_tools(&self) -> Result<Tools, String> {
+        let t = self.refresh_tools()?;
+        if tools::has_dxv_encoder(&t) {
+            Ok(t)
+        } else {
+            Err(
+                "This ffmpeg can't write DXV: install a current one (winget install Gyan.FFmpeg)"
+                    .into(),
+            )
+        }
+    }
+
+    /// Frames, frame rate, audio, alpha and the seam of these clips, for the dialog.
+    pub fn loop_check(&self, ids: &[i64]) -> Result<Vec<LoopCheck>, String> {
+        let t = self.loop_tools()?;
+        let rows = self.loop_rows(ids)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, path, name, alpha)| {
+                let mut c = LoopCheck {
+                    id,
+                    name,
+                    alpha,
+                    ..Default::default()
+                };
+                match tools::frames(&t, Path::new(&path)) {
+                    Err(e) => c.error = Some(e),
+                    Ok(f) => {
+                        if let Ok((seam, step)) = looper::seam(&t, Path::new(&path), &f) {
+                            c.loops_already = looper::loops_already(seam, step);
+                            (c.seam, c.step) = (
+                                (seam * 100.0).round() / 100.0,
+                                (step * 100.0).round() / 100.0,
+                            );
+                        }
+                        (c.frames, c.num, c.den, c.audio, c.variable) =
+                            (f.frames, f.num, f.den, f.audio, f.variable);
+                    }
+                }
+                c
+            })
+            .collect())
+    }
+
+    /// (id, path, name, real transparency) of the clips that are there.
+    fn loop_rows(&self, ids: &[i64]) -> Result<Vec<(i64, String, String, bool)>, String> {
+        self.with_db(|c| {
+            let mut s = c.prepare_cached(
+                "SELECT path, name, alpha FROM clips WHERE id = ?1 AND missing = 0",
+            )?;
+            let mut out = Vec::new();
+            for &id in ids {
+                if let Some((p, n, a)) = s
+                    .query_row([id], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, i64>(2)? != 0,
+                        ))
+                    })
+                    .optional()?
+                {
+                    out.push((id, p, n, a));
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// Makes a loop of each clip, one after another, on its own thread. `overlap` in seconds.
+    pub fn make_loop(self: &Arc<Self>, ids: Vec<i64>, overlap: f64) -> Result<(), String> {
+        let t = self.loop_tools()?;
+        {
+            let mut l = self.looping.lock().unwrap();
+            if l.running {
+                return Err("Make loop: a job is running already".into());
+            }
+            *l = LoopView {
+                running: true,
+                total: ids.len(),
+                ..Default::default()
+            };
+        }
+        self.loop_cancel.store(false, Ordering::SeqCst);
+        self.bump(false);
+        let lib = self.clone();
+        let started = std::thread::Builder::new()
+            .name("vlib-loop".into())
+            .spawn(move || {
+                let mut made = 0;
+                for id in ids {
+                    let (name, r) = lib.loop_one(&t, id, overlap);
+                    let result = match r {
+                        Ok((new_id, new_name)) => {
+                            made += 1;
+                            LoopResult {
+                                id,
+                                name,
+                                new_id: Some(new_id),
+                                new_name: Some(new_name),
+                                error: None,
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("make loop {name}: {e}");
+                            LoopResult {
+                                id,
+                                name,
+                                new_id: None,
+                                new_name: None,
+                                error: Some(e),
+                            }
+                        }
+                    };
+                    let mut l = lib.looping.lock().unwrap();
+                    l.results.push(result);
+                    l.done += 1;
+                    l.current = None;
+                }
+                {
+                    let mut l = lib.looping.lock().unwrap();
+                    l.running = false;
+                    log::info!("make loop: {made} of {} made", l.total);
+                }
+                lib.bump(true);
+                if made > 0 {
+                    lib.scan(); // probe and screenshot the new clips
+                }
+            });
+        if let Err(e) = started {
+            self.looping.lock().unwrap().running = false;
+            return Err(format!("Make loop: {e}"));
+        }
+        Ok(())
+    }
+
+    pub fn cancel_loop(&self) {
+        self.loop_cancel.store(true, Ordering::SeqCst);
+    }
+
+    /// One clip: (its name, the new clip's id and name or an error).
+    fn loop_one(
+        &self,
+        t: &Tools,
+        id: i64,
+        overlap: f64,
+    ) -> (String, Result<(i64, String), String>) {
+        let rows = match self.loop_rows(&[id]) {
+            Ok(r) => r,
+            Err(e) => return (format!("clip {id}"), Err(e)),
+        };
+        let Some((_, path, name, alpha)) = rows.into_iter().next() else {
+            return (
+                format!("clip {id}"),
+                Err("not in the library any more, or missing".into()),
+            );
+        };
+        if self.loop_cancel.load(Ordering::SeqCst) {
+            return (name, Err("cancelled".into()));
+        }
+        {
+            let mut l = self.looping.lock().unwrap();
+            l.current = Some(name.clone());
+            l.frames = 0;
+            l.frames_total = 0;
+        }
+        self.loop_frames.store(0, Ordering::Relaxed);
+        self.bump(false);
+        let r = (|| {
+            if alpha {
+                return Err(
+                    "it has transparency, which DXV from ffmpeg (DXT1) can't keep".to_owned(),
+                );
+            }
+            let input = Path::new(&path);
+            let f = tools::frames(t, input)?;
+            if f.variable {
+                return Err("variable frame rate: not supported".to_owned());
+            }
+            let plan = looper::plan(f.frames, f.num, f.den, overlap)?;
+            self.looping.lock().unwrap().frames_total = plan.frames_out;
+            let dir = input.parent().ok_or("no folder")?;
+            let stem = input
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let target = looper::target(dir, &stem, plan.seconds_out, |p| p.exists());
+            let temp = looper::TempFile::new(looper::temp_for(&target));
+            let _ = std::fs::remove_file(temp.path()); // left over from a crash
+            looper::encode(
+                t,
+                input,
+                temp.path(),
+                &plan,
+                &self.loop_cancel,
+                &self.loop_frames,
+            )?;
+            looper::finish(t, temp, &target, plan.frames_out)?;
+            let new_id = self.add_loop_clip(id, &target).map_err(|e| {
+                format!(
+                    "made {}, but the library couldn't take it: {e}",
+                    target.display()
+                )
+            })?;
+            let new_name = target
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            Ok((new_id, new_name))
+        })();
+        (name, r)
+    }
+
+    /// Adds the new file next to the original (same library folder) with its tags plus `auto-loop`. Returns its id.
+    fn add_loop_clip(&self, original: i64, file: &Path) -> Result<i64, String> {
+        let meta = std::fs::metadata(file).map_err(|e| e.to_string())?;
+        let path = file.to_str().ok_or("path is not Unicode")?.to_owned();
+        let name = file
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let fp = tools::fingerprint(file).ok();
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let id = self.with_db(|c| {
+            let tx = c.transaction()?;
+            let (root, dir): (Option<i64>, String) =
+                tx.query_row("SELECT root, dir FROM clips WHERE id = ?1", [original], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            tx.execute(
+                "INSERT INTO clips (path, root, dir, name, size, mtime, fingerprint, added) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![path, root, dir, name, meta.len() as i64, mtime(&meta), fp, now],
+            )?;
+            let id = tx.last_insert_rowid();
+            let mut tags: Vec<String> = db::clips(&tx)?
+                .into_iter()
+                .find(|v| v.id == original)
+                .map(|v| v.tags)
+                .unwrap_or_default();
+            tags.push(looper::TAG.into());
+            for t in &tags {
+                db::set_tag(&tx, &[id], t, true)?;
+            }
+            tx.commit()?;
+            Ok(id)
+        })?;
+        self.bump(true);
+        Ok(id)
+    }
+
     // ---- Tags and annotations ----
 
     /// Adds and removes tags on these clips. Returns the tags added (normal form).
@@ -1106,7 +1425,8 @@ fn notifier(lib: Weak<VideoLibrary>) {
     loop {
         std::thread::sleep(NOTIFY);
         let Some(lib) = lib.upgrade() else { return };
-        if lib.dirty.swap(false, Ordering::SeqCst) {
+        // While a loop is made, its frame count moves on its own.
+        if lib.dirty.swap(false, Ordering::SeqCst) || lib.looping.lock().unwrap().running {
             lib.bump(false);
         }
     }
@@ -1207,6 +1527,39 @@ mod tests {
         assert_eq!(shot_time(8.0, Some(25.0), 7, 7), 7.0);
         assert!((shot_time(0.1, Some(25.0), 3, 3) - 0.06).abs() < 1e-9);
         assert_eq!(shot_time(0.01, None, 1, 3), 0.0);
+    }
+
+    /// A made loop goes in next to its original, with the original's tags plus `auto-loop`, waiting for screenshots.
+    #[test]
+    fn a_made_loop_gets_the_tags_of_its_original() {
+        let data = tempfile::tempdir().unwrap();
+        let videos = tempfile::tempdir().unwrap();
+        let made = videos.path().join("a_loop_7.48_seconds.mov");
+        std::fs::write(&made, b"loop").unwrap();
+        let lib = VideoLibrary::open(data.path());
+        let original = lib
+            .with_db(|c| {
+                c.execute(
+                    "INSERT INTO clips (path, root, dir, name, size, mtime, added, thumbs) VALUES ('Z:/v/a.mov', 7, 'v', 'a.mov', 1, 1, 0, 1)",
+                    [],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        lib.tag(&[original], &["neon".into(), "artist:x".into()], &[])
+            .unwrap();
+        let id = lib.add_loop_clip(original, &made).unwrap();
+        let c = lib
+            .clips()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        assert_eq!(c.tags, ["artist:x", "auto-loop", "neon"]);
+        assert_eq!(
+            (c.root, c.dir.as_str(), c.name.as_str(), c.thumbs),
+            (Some(7), "v", "a_loop_7.48_seconds.mov", 0)
+        );
     }
 
     /// Another number of screenshots and a re-index: which clips wait, and that they keep what they have.

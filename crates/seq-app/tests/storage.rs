@@ -106,7 +106,7 @@ fn v2_file_is_backed_up_as_v2_on_first_save() {
     assert!(!dir.path().join("MyShow.seq.json.v1.bak").exists());
     assert_eq!(
         seq_core::file_version(&fs::read_to_string(&path).unwrap()),
-        Some(4)
+        Some(u64::from(seq_core::FORMAT_VERSION))
     );
 }
 
@@ -120,7 +120,7 @@ fn v3_file_is_backed_up_as_v3_on_first_save() {
     let path = storage.path_for("MyShow");
     fs::write(&path, V3).unwrap();
     let file = storage.load("MyShow").unwrap().into_file();
-    assert_eq!(file.version, 4);
+    assert_eq!(file.version, seq_core::FORMAT_VERSION);
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         V3,
@@ -132,7 +132,10 @@ fn v3_file_is_backed_up_as_v3_on_first_save() {
         V3
     );
     let saved = fs::read_to_string(&path).unwrap();
-    assert_eq!(seq_core::file_version(&saved), Some(4));
+    assert_eq!(
+        seq_core::file_version(&saved),
+        Some(u64::from(seq_core::FORMAT_VERSION))
+    );
     assert!(saved.contains(r#""mode": "immediate""#), "{saved}");
     assert_eq!(storage.load("MyShow").unwrap().into_file(), file);
 }

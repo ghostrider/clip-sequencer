@@ -193,6 +193,7 @@ pub fn router(ctx: ServerCtx) -> Router {
         .route("/api/library/align", get(library_align))
         .route("/api/vlib/clips", get(vlib_clips))
         .route("/api/vlib/name-tags", get(vlib_name_tags))
+        .route("/api/vlib/loop-check", get(vlib_loop_check))
         .route("/vlib/thumb/{id}/{file}", get(vlib_thumb))
         .route("/thumbs/clip/{file}", get(clip_thumb))
         .route("/thumbs/seq/{file}", get(seq_thumb))
@@ -586,6 +587,12 @@ enum ClientMsg {
     VlibApplyNameTags {
         choices: Vec<NameTagChoice>,
     },
+    /// Make loop (SPEC §19.2): a loop of each clip, `overlap` seconds crossfaded.
+    VlibMakeLoop {
+        ids: Vec<i64>,
+        overlap: f64,
+    },
+    VlibLoopCancel,
     /// Console tab opened: snapshot, then live records (M12 E).
     LogSubscribe,
     LogUnsubscribe,
@@ -971,7 +978,9 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         | ClientMsg::VlibSetFfmpeg { .. }
                         | ClientMsg::VlibSetShots { .. }
                         | ClientMsg::VlibReindex
-                        | ClientMsg::VlibApplyNameTags { .. }),
+                        | ClientMsg::VlibApplyNameTags { .. }
+                        | ClientMsg::VlibMakeLoop { .. }
+                        | ClientMsg::VlibLoopCancel),
                     ) => {
                         vlib_command(&ctx, cmd);
                         continue;
@@ -1433,6 +1442,11 @@ fn vlib_command(ctx: &ServerCtx, cmd: ClientMsg) {
             ClientMsg::VlibReindex => lib
                 .reindex()
                 .map(|n| Some(format!("Video Library: indexing {n} clips again"))),
+            ClientMsg::VlibMakeLoop { ids, overlap } => lib.make_loop(ids, overlap).map(|_| None),
+            ClientMsg::VlibLoopCancel => {
+                lib.cancel_loop();
+                Ok(None)
+            }
             ClientMsg::VlibApplyNameTags { choices } => {
                 let choices: Vec<(String, bool)> =
                     choices.into_iter().map(|c| (c.tag, c.chosen)).collect();
@@ -1491,6 +1505,36 @@ async fn vlib_clips(State(ctx): State<ServerCtx>) -> Response {
         )
             .into_response(),
         Ok((_, Err(e))) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct LoopCheckQuery {
+    /// Clip ids, comma separated.
+    ids: String,
+}
+
+/// Make loop dialog (SPEC §19.2): frames, frame rate, audio, alpha and seam per clip; 409 with the reason when this
+/// ffmpeg can't write DXV.
+async fn vlib_loop_check(
+    State(ctx): State<ServerCtx>,
+    Query(q): Query<LoopCheckQuery>,
+) -> Response {
+    let ids: Vec<i64> = q
+        .ids
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .take(500)
+        .collect();
+    let lib = ctx.vlib.clone();
+    match tokio::task::spawn_blocking(move || lib.loop_check(&ids)).await {
+        Ok(Ok(clips)) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(json!({ "clips": clips })),
+        )
+            .into_response(),
+        Ok(Err(e)) => (StatusCode::CONFLICT, e).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -1875,6 +1919,8 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::VlibSetShots { .. }
         | ClientMsg::VlibReindex
         | ClientMsg::VlibApplyNameTags { .. }
+        | ClientMsg::VlibMakeLoop { .. }
+        | ClientMsg::VlibLoopCancel
         | ClientMsg::VlibPickFolder => return,
     };
     let _ = ctx.commands.send(engine_cmd);

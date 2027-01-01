@@ -501,7 +501,9 @@ export type Command =
   | { cmd: 'vlib_set_ffmpeg'; path: string | null }
   | { cmd: 'vlib_set_shots'; count: number }
   | { cmd: 'vlib_reindex' }
-  | { cmd: 'vlib_apply_name_tags'; choices: { tag: string; chosen: boolean }[] };
+  | { cmd: 'vlib_apply_name_tags'; choices: { tag: string; chosen: boolean }[] }
+  | { cmd: 'vlib_make_loop'; ids: number[]; overlap: number }
+  | { cmd: 'vlib_loop_cancel' };
 
 // ---- Video Library (SPEC §19) ----
 
@@ -526,6 +528,30 @@ export interface VlibView {
   pending: number;
   /** Screenshots per clip wanted (Preferences); a clip has its own `shots` until its new ones are made. */
   shots: number;
+  /** Make loop (SPEC §19.2): the job that runs or ran last. */
+  looping: LoopJob;
+  error?: string;
+}
+export interface LoopJob {
+  running: boolean;
+  done: number;
+  total: number;
+  current?: string;
+  frames: number;
+  frames_total: number;
+  results: { id: number; name: string; new_id?: number; new_name?: string; error?: string }[];
+}
+/** `GET /api/vlib/loop-check` (SPEC §19.2). */
+export interface LoopCheck {
+  id: number;
+  name: string;
+  frames: number;
+  num: number;
+  den: number;
+  audio: boolean;
+  alpha: boolean;
+  variable: boolean;
+  loops_already: boolean;
   error?: string;
 }
 /** One clip (`GET /api/vlib/clips`). */

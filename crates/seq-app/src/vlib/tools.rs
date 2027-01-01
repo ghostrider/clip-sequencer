@@ -192,6 +192,134 @@ pub fn screenshot(
     std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
 }
 
+/// What making a loop needs to know of a clip (SPEC §19.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frames {
+    /// Frames of the first video stream (its packets counted).
+    pub frames: u64,
+    /// Rational frame rate `num / den` (`r_frame_rate`).
+    pub num: u64,
+    pub den: u64,
+    /// `avg_frame_rate` differs from `r_frame_rate` by more than 0.5 %.
+    pub variable: bool,
+    /// The file has an audio stream.
+    pub audio: bool,
+    /// `codec_name` of the video stream (`dxv`, `h264`, …).
+    pub codec: String,
+}
+
+/// Counts the frames (reads the whole file, but decodes nothing).
+pub fn frames(tools: &Tools, file: &Path) -> Result<Frames, String> {
+    let mut cmd = Command::new(&tools.ffprobe);
+    cmd.args(["-v", "error", "-count_packets", "-show_entries"])
+        .arg("stream=codec_type,codec_name,nb_read_packets,r_frame_rate,avg_frame_rate")
+        .args(["-of", "json"])
+        .arg(file);
+    parse_frames(&run_for(cmd, true, Duration::from_secs(600))?)
+}
+
+fn rational(x: &serde_json::Value) -> Option<(u64, u64)> {
+    let (n, d) = x.as_str()?.split_once('/')?;
+    let (n, d): (u64, u64) = (n.trim().parse().ok()?, d.trim().parse().ok()?);
+    (n > 0 && d > 0).then_some((n, d))
+}
+
+fn parse_frames(json: &[u8]) -> Result<Frames, String> {
+    let v: serde_json::Value = serde_json::from_slice(json).map_err(|e| format!("ffprobe: {e}"))?;
+    let streams = v["streams"].as_array().cloned().unwrap_or_default();
+    let audio = streams.iter().any(|s| s["codec_type"] == "audio");
+    let s = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video")
+        .ok_or_else(|| "no video stream".to_owned())?;
+    let frames = s["nb_read_packets"]
+        .as_str()
+        .and_then(|t| t.parse().ok())
+        .or_else(|| s["nb_read_packets"].as_u64())
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "no frames counted".to_owned())?;
+    let (num, den) = rational(&s["r_frame_rate"])
+        .or_else(|| rational(&s["avg_frame_rate"]))
+        .ok_or_else(|| "unknown frame rate".to_owned())?;
+    let variable = rational(&s["avg_frame_rate"]).is_some_and(|(an, ad)| {
+        let (r, a) = (num as f64 / den as f64, an as f64 / ad as f64);
+        (r - a).abs() / r > 0.005
+    });
+    Ok(Frames {
+        frames,
+        num,
+        den,
+        variable,
+        audio,
+        codec: s["codec_name"].as_str().unwrap_or("").to_owned(),
+    })
+}
+
+/// Whether this ffmpeg can write DXV (older builds can't).
+pub fn has_dxv_encoder(tools: &Tools) -> bool {
+    let mut cmd = Command::new(&tools.ffmpeg);
+    cmd.args(["-hide_banner", "-h", "encoder=dxv"]);
+    run(cmd, true)
+        .map(|out| String::from_utf8_lossy(&out).contains("Encoder dxv"))
+        .unwrap_or(false)
+}
+
+/// Frame `k` (0-based) of a clip at `num/den` fps, 64×36 grey, one byte a pixel.
+pub fn grey_frame(
+    tools: &Tools,
+    file: &Path,
+    k: u64,
+    num: u64,
+    den: u64,
+) -> Result<Vec<u8>, String> {
+    // Accurate seeking keeps the first frame at or after the time: a quarter frame early is frame k.
+    let at = ((k as f64 - 0.25) * den as f64 / num as f64).max(0.0);
+    let mut cmd = Command::new(&tools.ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss"])
+        .arg(format!("{at:.6}"))
+        .arg("-i")
+        .arg(file)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=64:36,format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]);
+    let px = run(cmd, true)?;
+    if px.len() != 64 * 36 {
+        return Err(format!("ffmpeg gave no frame {k}"));
+    }
+    Ok(px)
+}
+
+/// Mean absolute difference of two grey frames, 0–255.
+pub fn difference(a: &[u8], b: &[u8]) -> f64 {
+    if a.is_empty() || a.len() != b.len() {
+        return f64::MAX;
+    }
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| f64::from(x.abs_diff(*y)))
+        .sum::<f64>()
+        / a.len() as f64
+}
+
+/// No window, below-normal priority.
+pub fn quiet(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 /// SHA-256 of the size, the first and the last 64 KB.
 pub fn fingerprint(file: &Path) -> std::io::Result<String> {
     use std::io::{Seek, SeekFrom};
@@ -227,14 +355,12 @@ fn read_full(f: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
 
 /// Runs `cmd` (no window, below-normal priority, at most TIMEOUT); its stdout when `stdout`. Errors carry
 /// the last line ffmpeg wrote.
-fn run(mut cmd: Command, stdout: bool) -> Result<Vec<u8>, String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
-    }
+fn run(cmd: Command, stdout: bool) -> Result<Vec<u8>, String> {
+    run_for(cmd, stdout, TIMEOUT)
+}
+
+fn run_for(mut cmd: Command, stdout: bool, timeout: Duration) -> Result<Vec<u8>, String> {
+    quiet(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(if stdout {
             Stdio::piped()
@@ -260,10 +386,10 @@ fn run(mut cmd: Command, stdout: bool) -> Result<Vec<u8>, String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
-            Ok(None) if start.elapsed() > TIMEOUT => {
+            Ok(None) if start.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("ffmpeg took longer than {} s", TIMEOUT.as_secs()));
+                return Err(format!("ffmpeg took longer than {} s", timeout.as_secs()));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(15)),
             Err(e) => return Err(e.to_string()),
@@ -307,6 +433,24 @@ mod tests {
             ("HAP Alpha", true, Some(25.0))
         );
         assert!(parse_probe(br#"{"streams":[],"format":{}}"#).is_err());
+    }
+
+    #[test]
+    fn frame_counts_rates_and_audio() {
+        let json = br#"{"streams":[{"codec_name":"dxv","codec_type":"video","r_frame_rate":"30000/1001",
+            "avg_frame_rate":"30000/1001","nb_read_packets":"240"},{"codec_type":"audio","codec_name":"aac",
+            "r_frame_rate":"0/0","avg_frame_rate":"0/0","nb_read_packets":"300"}]}"#;
+        let f = parse_frames(json).unwrap();
+        assert_eq!(
+            (f.frames, f.num, f.den, f.variable, f.audio),
+            (240, 30000, 1001, false, true)
+        );
+        assert_eq!(f.codec, "dxv");
+        let vfr = br#"{"streams":[{"codec_name":"h264","codec_type":"video","r_frame_rate":"60/1",
+            "avg_frame_rate":"2997/100","nb_read_packets":"100"}]}"#;
+        let f = parse_frames(vfr).unwrap();
+        assert!(f.variable && !f.audio);
+        assert!(parse_frames(br#"{"streams":[{"codec_type":"audio"}]}"#).is_err());
     }
 
     #[test]

@@ -7,6 +7,7 @@
   import type { VlibClip } from '../lib/types';
   import { copyText } from '../lib/secure';
   import NameTagsDialog from './NameTagsDialog.svelte';
+  import MakeLoopDialog from './MakeLoopDialog.svelte';
   import {
     LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, middleShot,
     parseTags, resLabel, scanProgress, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
@@ -78,6 +79,29 @@
   let anchor = $state<number | null>(null);
   const selClips = $derived(clips.filter((c) => selected.has(c.id)));
   function selectOnly(id: number) { selected = new Set([id]); anchor = id; }
+
+  // ---- Make loop (SPEC §19.2) ----
+  let loopFor = $state<VlibClip[] | null>(null);
+  const job = $derived(v?.looping);
+  /** When a job ends, its new clips are selected once they are in the list. */
+  let selectNew = $state<number[] | null>(null);
+  let wasRunning = false;
+  $effect(() => {
+    const running = !!job?.running;
+    if (wasRunning && !running) {
+      const made = (job?.results ?? []).flatMap((r) => (r.new_id != null ? [r.new_id] : []));
+      if (made.length) selectNew = made;
+    }
+    wasRunning = running;
+  });
+  $effect(() => {
+    if (selectNew && selectNew.every((id) => byId.has(id))) {
+      selected = new Set(selectNew);
+      anchor = selectNew[0];
+      selectNew = null;
+    }
+  });
+  const loopable = (cs: VlibClip[]) => cs.filter((c) => !c.missing && c.thumbs !== 2);
   function clickCard(e: MouseEvent, c: VlibClip) {
     if (e.shiftKey && anchor != null) {
       const a = shown.findIndex((x) => x.id === anchor), b = shown.findIndex((x) => x.id === c.id);
@@ -530,14 +554,36 @@
       <span class="row">
         <button class="mini" onclick={() => app.send({ cmd: 'vlib_reveal', id: one.id })}>Show in Explorer</button>
         <button class="mini" onclick={() => copyPath(one)}>{copied ? 'Copied' : 'Copy path'}</button>
+        <button class="mini" disabled={!loopable([one]).length || !!job?.running || !!v?.ffmpeg.error}
+          title={v?.ffmpeg.error ?? (one.alpha ? 'This clip has transparency: DXV from ffmpeg (DXT1) would lose it' : 'A new file that loops without a jump: its end crossfaded into its beginning')}
+          onclick={() => (loopFor = [one])}>Make loop…</button>
       </span>
     {:else if selClips.length > 1}
       <h3 class="clipname">{selClips.length} clips selected</h3>
       <p class="hint">Tags, status and rating below apply to all of them.</p>
+      <span class="row">
+        <button class="mini" disabled={!loopable(selClips).length || !!job?.running || !!v?.ffmpeg.error}
+          title={v?.ffmpeg.error ?? 'A new looping file of each, its end crossfaded into its beginning'}
+          onclick={() => (loopFor = loopable(selClips))}>Make loops…</button>
+      </span>
     {:else}
       <p class="hint">Select a clip to see it large and tag it. Ctrl+click and Shift+click select several, so do
         Ctrl+A and a frame dragged on the empty grid.{#if app.desktop} Drag cards onto a slot in Resolume to load
         them.{/if}</p>
+    {/if}
+
+    {#if job && (job.running || job.results.length)}
+      <div class="sect loopjob">
+        <h4>Make loop {job.running ? `· ${job.done + 1} of ${job.total}` : `· ${job.results.filter((r) => r.new_id != null).length} of ${job.total} made`}</h4>
+        {#if job.running && job.current}
+          <div class="meta" title={job.current}>{job.current}</div>
+          <div class="progress"><i style:width={`${job.frames_total ? Math.min(100, (100 * job.frames) / job.frames_total) : 0}%`}></i></div>
+          <span class="row"><button class="mini" onclick={() => app.send({ cmd: 'vlib_loop_cancel' })}>Cancel</button></span>
+        {/if}
+        {#each job.results.filter((r) => r.error) as r (r.id)}
+          <div class="err" title={r.error}>{r.name}: {r.error}</div>
+        {/each}
+      </div>
     {/if}
 
     {#if selClips.length}
@@ -587,9 +633,12 @@
   </aside>
 </section>
 
+{#if loopFor}<MakeLoopDialog clips={loopFor} onclose={() => (loopFor = null)} />{/if}
 {#if nameTagsOpen}<NameTagsDialog onclose={() => (nameTagsOpen = false)} />{/if}
 
 <style>
+  .loopjob .progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 4px 0; }
+  .loopjob .progress i { display: block; height: 100%; background: var(--accent); }
   .vlib { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 290px 1fr 330px; }
   .side, .inspector { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 0; overflow: auto; background: var(--panel); }
   .side { border-right: 1px solid var(--line-soft); }
