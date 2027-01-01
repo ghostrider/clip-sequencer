@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Patterns tab** (Ctrl+8): rhythms over several layers with the placeholders A–D. A pad plays one from the next
+  bar, in place of the one that plays. A–D are the clips of a **bank**, four neighbouring columns of a layer: another
+  bank gives the same rhythm other clips, while it plays. Edited in the sequencer's timeline (edges, copy and paste,
+  transitions), 1 to 16 bars long, eight starter patterns, **To sequence** for refining one in the Sequencer.
 - **Video Library tab** (Ctrl+2): add one or more folders with your clips; every `.mov` and `.mp4` in them (and
   their subfolders) gets screenshots spread over its length (needs ffmpeg, `winget install Gyan.FFmpeg`).
   Choose a folder with **Browse…** (desktop app) or paste its path. **Preferences → Video Library** sets how many

@@ -634,7 +634,7 @@ Single screen, everything controlled from here (no separate live view).
 
 ### 9.1 Top bar
 - The Clip Sequencer logo mark (`logo/cs_logo.png`, decided 2026-11-26), composition name.
-- **View tabs**, left to right: Sequencer (Ctrl+1), Video Library (Ctrl+2, §19), LUTs (Ctrl+3, §14), Decks (Ctrl+4, §16),
+- **View tabs**, left to right: Sequencer (Ctrl+1), Patterns (Ctrl+8, §20), Video Library (Ctrl+2, §19), LUTs (Ctrl+3, §14), Decks (Ctrl+4, §16),
   Audio Library (Ctrl+5, §17), Stems (Experimental) (Ctrl+6, M30), Console (Ctrl+7). The shortcuts follow the bar's
   order (decided 2026-12-27; before, they kept the order the tabs were added in); the View
   menu lists the tabs in the bar's order. "(Experimental)" stays in the Stems tab's name until M30 is done.
@@ -1439,3 +1439,53 @@ when the revision changes); `GET /vlib/thumb/{id}/{n}.jpg?size=960&v=`; commands
 
 **Auto-tagging (planned):** M37 without models: from the file and the name, colours, motion, seamless loop. M38:
 faces and eyes (YuNet), content words (CLIP, an optional download the user starts), on the CPU.
+
+## 20. Patterns (M42, decided 2027-01-01)
+
+A **pattern** is a rhythm over several layers with the placeholders **A–D** instead of clips, for building something
+in time within a few clicks at a gig. Requested by Uli after the gig of 2026-12-31: no time there to put sequences
+together.
+
+**Terms**
+- **Pattern:** a name, a length of 1, 2, 4, 8 or 16 bars for all its lanes, and one lane per layer (by name, §4.4;
+  a layer at most once). Blocks are A–D or rests. Layers without a lane are left alone, and so is the layer of a lane
+  without blocks.
+- **Bank:** four neighbouring columns of a layer: bank 1 = columns 1–4, bank 2 = 5–8 … A is its first slot. Each
+  layer has its own bank, kept per composition and shared by all patterns.
+- **Pad:** plays a whole pattern.
+
+**Playing.** A pattern runs as a sequence of slot lanes (§4.5): A–D become the columns of the layer's bank, every
+lane is brought to the pattern's length (beyond it: not played; shorter: a rest to the end), it loops, and it starts
+on the next bar. Everything of §7 holds: ownership of layers, manual override, confirmation, mute and solo,
+transitions. **One pattern at a time:** another one takes over on the next bar, the old one plays on until then;
+layers both use go over without a gap, the old one's others are cleared. Sequences on other layers play on. A click
+on a waiting pad cancels it, on the playing one it does nothing. Stop clears its layers.
+
+**Changes while it plays** (unlike sequences, §7.1): edits and another bank apply at once, each lane from its next
+block, at the same place in the pattern; another length from the next pass.
+
+**Length.** Longer: a lane that had nothing beyond the old length repeats what it has; shorter: what lies beyond is
+kept and comes back.
+
+**Order.** Lanes are always in the order of Resolume's layers, top layer first; lanes whose layer is missing go last.
+
+**Editing.** The timeline of §9.3 and its inspector, with A–D. Differences: no clip browser; Ctrl+V pastes after the
+selected blocks (the end of a pattern is fixed); R inserts one beat; no sections, lane modes, lane ends or moving of
+lanes. Undo / redo of its own.
+
+**To sequence.** Copies what plays, with the clips now in the banks' slots as clip lanes (§4.3), to a new sequence of
+the live deck (start: bar, repeat: infinite). Later changes don't touch the pattern.
+
+**Starter patterns.** With no patterns the tab offers eight, on the lowest three layers that have a name of their own.
+
+**File.** `<data-dir>/patterns.json`: `{ "version": 1, "patterns": [{ "bars", "sequence" }], "banks": { composition:
+{ layer: bank } } }`. `sequence` has the form of §6 with slot lanes whose columns are 1–4; banks count from 0. The
+sequence file (§6) is unchanged. A file that can't be read is reported and never written over.
+
+**Protocol (§9.6).** `structure.patterns`: `{ patterns: [{ bars, view }], banks, bank_count, can_undo, can_redo,
+error }`. Command `pattern` with `do`: `start`, `stop`, `new`, `duplicate`, `delete`, `set_bars`, `add_lane`,
+`set_bank`, `edit` (an edit of §9.6), `to_sequence`, `starter_set`, `undo`, `redo`.
+
+**Not yet:** the opacity curve per lane (needs a probe of how often Resolume takes an opacity value, by WebSocket and
+OSC, and a field in the sequence file so that "To sequence" keeps it), half / double speed, shuffle, clips from the
+Video Library into a bank, MIDI pads, a layer given by role instead of name.

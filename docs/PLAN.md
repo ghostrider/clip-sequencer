@@ -570,6 +570,19 @@ Decks tab first.
       status, untagged, missing.
 - [x] Tag manager: rename (merges), delete. Status draft / done, rating, notes.
 
+## M42 — Patterns: rhythms with banks over several layers (requested by Uli 2027-01-01, SPEC §20)  ✓ built 2027-01-01
+- [x] `seq-core::pattern`: placeholders A–D, banks, length (repeat / keep), starter set, to a sequence; unit tests.
+- [x] Scheduler: a start that ends another run on the same tick; a running spec changed in place.
+- [x] Engine: `patterns.json`, one pattern at a time, edits and banks while it plays, lanes in layer order, undo.
+- [x] Patterns tab: pads, the sequencer's timeline with A–D, bank and transition in the lane head, inspector.
+- [x] Checked with the mock in a browser (play, take over, bank, copy / paste, edges, undo, 16 bars, to sequence).
+- [ ] Live with Resolume: takeover on the bar, bank change, transitions, clips that take long to start.
+
+## M43 — Opacity curve per lane (SPEC §20 "Not yet", planned)
+- [ ] Probe: opacity of a clip and of a layer, ~30 values per second, by WebSocket and by OSC: smooth? Does each
+      value cause a composition push (as for transitions, notes §19)?
+- [ ] Then: format (sequence file too), scheduler, the curve under each lane of the timeline.
+
 ## M41 — Pro DJ Link direct: Pioneer without the Bridge (requested by Uli 2026-12-30, SPEC §18, notes `docs/prodjlink-notes.md`)
 - [x] `deck-link::prolink::packets`: CDJ status, precise position, beat, on-air, mixer status; unit tests.
 - [x] `deck-link::prolink::direct`: source `prolink`, announced all the time, status on UDP 50002, positions and
