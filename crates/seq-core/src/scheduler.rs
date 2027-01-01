@@ -592,6 +592,8 @@ struct Run {
     elapsed: u64,
     /// Takes effect at the next pass boundary ([`Scheduler::set_next_pass`]).
     next_spec: Option<RunSpec>,
+    /// Takes effect at the next pass boundary ([`Scheduler::update_run`] with another pass length).
+    next_update: Option<RunSpec>,
     /// What clicks put on layers without a lane of this run ([`Scheduler::layer_now_plays`]), for
     /// lanes that a new spec adds there.
     outside: HashMap<u64, Option<(u64, u32)>>,
@@ -637,6 +639,69 @@ impl Run {
         self.spec = spec;
         self.lanes = lanes;
         self.outside.clear();
+    }
+
+    /// Puts `spec` in place at once, keeping the position ([`Scheduler::update_run`]). Lanes are matched by layer
+    /// and keep their state; a lane whose layer `spec` no longer has is cleared. What plays now goes on until the
+    /// lane's next step.
+    fn update(&mut self, spec: RunSpec) -> Vec<Action> {
+        let seq = self.spec.seq_id;
+        let mut out = Vec::new();
+        for (i, (rt, old)) in self.lanes.iter().zip(&self.spec.lanes).enumerate() {
+            let Some(layer_id) = old.layer_id else {
+                continue;
+            };
+            if !rt.state.owns_layer() {
+                continue;
+            }
+            let new = spec
+                .lanes
+                .iter()
+                .find(|l| l.is_active() && l.layer_id == Some(layer_id));
+            if old.fades() && !new.is_some_and(RunLane::fades) {
+                out.push(Action::TransitionReleased { layer_id });
+            }
+            if new.is_none() && rt.state == LaneState::Playing && !rt.silent {
+                out.push(Action::Clear {
+                    seq,
+                    lane: i,
+                    layer_id,
+                });
+            }
+        }
+        let any_solo = self
+            .lanes
+            .iter()
+            .zip(&self.spec.lanes)
+            .any(|(rt, l)| rt.solo && spec.lanes.iter().any(|n| n.layer_id == l.layer_id));
+        self.lanes = spec
+            .lanes
+            .iter()
+            .map(|l| {
+                let mut rt = LaneRt::new(l);
+                let old = self
+                    .spec
+                    .lanes
+                    .iter()
+                    .position(|o| o.layer_id.is_some() && o.layer_id == l.layer_id)
+                    .map(|i| &self.lanes[i]);
+                if let Some(old) = old {
+                    rt.mute = old.mute;
+                    rt.solo = old.solo;
+                    rt.last = old.last;
+                    rt.step_sent_at = old.step_sent_at;
+                    rt.fade_end = old.fade_end;
+                    if l.is_active() && old.state != LaneState::Inactive {
+                        rt.state = old.state;
+                    }
+                }
+                rt.silent = rt.mute || (any_solo && !rt.solo);
+                rt
+            })
+            .collect();
+        self.pass_ticks = spec.pass_ticks().max(1);
+        self.spec = spec;
+        out
     }
 
     /// The step of `lane` that starts exactly `k` ticks from now (≥ 1) and the pass it is in,
@@ -729,6 +794,8 @@ struct PendingStart {
     origin: Origin,
     wait: Wait,
     cue: bool,
+    /// This run ends when the start begins ([`Scheduler::start_instead`]).
+    instead_of: Option<Uuid>,
 }
 
 /// Ticks between two boundaries of a start mode; `None` for `immediate`.
@@ -962,12 +1029,56 @@ impl Scheduler {
             origin,
             wait: Wait::Mode(mode),
             cue,
+            instead_of: None,
         };
         if self.on_boundary(mode) {
             return Ok(self.begin_pending(p));
         }
         self.pending.push(p);
         Ok(vec![Action::Pending { seq, origin }])
+    }
+
+    /// [`Self::start`] that ends the run of `old` in the same moment (SPEC §20: one pattern at a time). `old` plays
+    /// on until then; layers both use go over without a gap, its others are cleared.
+    pub fn start_instead(
+        &mut self,
+        spec: RunSpec,
+        origin: Origin,
+        mode: Start,
+        old: Option<Uuid>,
+    ) -> Result<Vec<Action>, StartError> {
+        let seq = spec.seq_id;
+        let old = old.filter(|o| *o != seq);
+        let mut out = self.start(spec, origin, mode)?;
+        let Some(old) = old else { return Ok(out) };
+        match self.pending.iter_mut().find(|p| p.spec.seq_id == seq) {
+            Some(p) => p.instead_of = Some(old),
+            None => out.extend(self.end_if_running(old)),
+        }
+        Ok(out)
+    }
+
+    fn end_if_running(&mut self, seq: Uuid) -> Vec<Action> {
+        match self.runs.iter().position(|r| r.spec.seq_id == seq) {
+            Some(i) => self.end_run(i, StopMode::AfterLastPass, EndReason::Stopped),
+            None => Vec::new(),
+        }
+    }
+
+    /// The running sequence plays `spec` from now on (SPEC §20: a pattern edited or given another bank while it
+    /// plays): at once if the pass is as long as before (each lane from its next step), else from the next pass.
+    /// Lanes are matched by layer. Nothing if it doesn't run.
+    pub fn update_run(&mut self, spec: RunSpec) -> Vec<Action> {
+        let Some(run) = self.runs.iter_mut().find(|r| r.spec.seq_id == spec.seq_id) else {
+            return Vec::new();
+        };
+        if spec.pass_ticks() == run.pass_ticks {
+            run.next_update = None;
+            run.update(spec)
+        } else {
+            run.next_update = Some(spec);
+            Vec::new()
+        }
     }
 
     /// Cues a sequence (SPEC §3.3): it begins when `wait` is reached and every other run ends
@@ -1003,6 +1114,7 @@ impl Scheduler {
             origin,
             wait,
             cue: true,
+            instead_of: None,
         };
         let now = match wait {
             Wait::Mode(mode) => self.on_boundary(mode),
@@ -1037,6 +1149,9 @@ impl Scheduler {
     fn begin_pending(&mut self, p: PendingStart) -> Vec<Action> {
         let seq = p.spec.seq_id;
         let mut out = self.begin(p.spec, p.origin);
+        if let Some(old) = p.instead_of {
+            out.extend(self.end_if_running(old));
+        }
         if p.cue {
             while let Some(i) = self.runs.iter().position(|r| r.spec.seq_id != seq) {
                 out.extend(self.end_run(i, StopMode::AfterLastPass, EndReason::Stopped));
@@ -1180,6 +1295,7 @@ impl Scheduler {
             pass_ticks,
             lanes,
             next_spec: None,
+            next_update: None,
             outside: HashMap::new(),
             elapsed: 0,
         };
@@ -1385,6 +1501,9 @@ impl Scheduler {
             let seq = run.spec.seq_id;
             if run.pos >= run.pass_ticks {
                 run.swap_spec();
+                if let Some(spec) = run.next_update.take() {
+                    out.extend(run.update(spec));
+                }
                 if run.spec.passes().is_some_and(|n| run.pass >= n) {
                     finished.push(ri);
                     continue;

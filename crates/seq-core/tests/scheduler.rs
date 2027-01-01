@@ -2321,3 +2321,131 @@ fn a_tie_after_a_mute_or_a_rest_triggers_again() {
     }
     assert_eq!(triggers(&log), vec![(4 * BAR, 1), (5 * BAR, 1)]);
 }
+
+// ---- patterns (SPEC §20): one at a time, changed while they play ----
+
+mod patterns {
+    use seq_core::scheduler::*;
+    use seq_core::{AfterLastPass, LaneEnd, Repeat, Start};
+    use uuid::Uuid;
+
+    const P: Uuid = Uuid::from_u128(0xa1);
+    const Q: Uuid = Uuid::from_u128(0xa2);
+    const BAR: Start = Start::Bar { bars: 1 };
+
+    fn lane(layer: u64, columns: &[u32]) -> RunLane {
+        RunLane {
+            layer_id: Some(layer),
+            end: LaneEnd::LoopToEnd,
+            steps: columns
+                .iter()
+                .map(|c| RunStep::new(24, StepTarget::Slot(*c)))
+                .collect(),
+        }
+    }
+
+    fn spec(id: Uuid, lanes: Vec<RunLane>) -> RunSpec {
+        RunSpec {
+            seq_id: id,
+            name: "p".into(),
+            repeat: Repeat::Infinite,
+            after_last_pass: AfterLastPass::Clear,
+            lanes,
+            seed: 0,
+            min_ticks: 0,
+            yielded_layers: Vec::new(),
+        }
+    }
+
+    /// (layer, column) of triggers, (layer, 0) for clears.
+    fn sent(acts: &[Action]) -> Vec<(u64, u32)> {
+        acts.iter()
+            .filter_map(|a| match a {
+                Action::TriggerSlot {
+                    layer_id, column, ..
+                } => Some((*layer_id, *column)),
+                Action::Clear { layer_id, .. } => Some((*layer_id, 0)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ticks(s: &mut Scheduler, n: u64) -> Vec<(u64, u32)> {
+        (0..n).flat_map(|_| sent(&s.on_tick())).collect()
+    }
+
+    #[test]
+    fn the_next_pattern_takes_over_on_the_bar() {
+        let mut s = Scheduler::new();
+        s.on_tick(); // phase 0
+        s.start(
+            spec(P, vec![lane(1, &[1, 1, 1, 2]), lane(2, &[1; 4])]),
+            Origin::Ui,
+            BAR,
+        )
+        .unwrap();
+        ticks(&mut s, 30);
+        let acts = s
+            .start_instead(
+                spec(Q, vec![lane(1, &[3, 4, 3, 4])]),
+                Origin::Ui,
+                BAR,
+                Some(P),
+            )
+            .unwrap();
+        assert!(sent(&acts).is_empty(), "waits");
+        // The old one plays on to the bar.
+        assert_eq!(ticks(&mut s, 65), [(1, 1), (2, 1), (1, 2), (2, 1)]);
+        // On the bar: layer 1 goes over, layer 2 is cleared, nothing of the old one.
+        assert_eq!(ticks(&mut s, 1), [(1, 3), (2, 0)]);
+        assert_eq!(s.running().collect::<Vec<_>>(), [Q]);
+    }
+
+    #[test]
+    fn another_bank_plays_from_the_next_step_in_place() {
+        let mut s = Scheduler::new();
+        s.on_tick();
+        s.start(spec(P, vec![lane(1, &[1, 2, 3, 4])]), Origin::Ui, BAR)
+            .unwrap();
+        ticks(&mut s, 30);
+        let acts = s.update_run(spec(P, vec![lane(1, &[5, 6, 7, 8])]));
+        assert!(sent(&acts).is_empty(), "what plays goes on");
+        assert_eq!(s.position(P), Some((30, 96)));
+        assert_eq!(ticks(&mut s, 18), [(1, 7)]);
+    }
+
+    #[test]
+    fn a_removed_lane_is_cleared_and_mute_follows_the_layer() {
+        let mut s = Scheduler::new();
+        s.on_tick();
+        s.start(
+            spec(P, vec![lane(1, &[1; 4]), lane(2, &[1; 4])]),
+            Origin::Ui,
+            BAR,
+        )
+        .unwrap();
+        s.set_mute(P, 1, true);
+        ticks(&mut s, 2);
+        let acts = s.update_run(spec(P, vec![lane(2, &[1; 4])]));
+        assert_eq!(sent(&acts), [(1, 0)]);
+        assert!(ticks(&mut s, 94).is_empty(), "layer 2 is still muted");
+        s.set_mute(P, 0, false);
+        assert_eq!(ticks(&mut s, 24), [(2, 1)]);
+    }
+
+    #[test]
+    fn another_length_waits_for_the_next_pass() {
+        let mut s = Scheduler::new();
+        s.on_tick();
+        s.start(spec(P, vec![lane(1, &[1, 2])]), Origin::Ui, BAR)
+            .unwrap();
+        ticks(&mut s, 10);
+        assert!(s
+            .update_run(spec(P, vec![lane(1, &[3, 3, 4, 4])]))
+            .is_empty());
+        assert_eq!(ticks(&mut s, 14), [(1, 2)]);
+        assert_eq!(ticks(&mut s, 24), [(1, 3)]);
+        assert_eq!(s.position(P), Some((0, 96)));
+        assert!(s.update_run(spec(Q, vec![lane(1, &[1])])).is_empty());
+    }
+}
