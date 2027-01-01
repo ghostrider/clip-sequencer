@@ -5,6 +5,7 @@
 //! in worker tasks that report back through [`Aux`] messages.
 
 mod fades;
+pub mod patterns;
 mod record;
 pub mod view;
 
@@ -125,6 +126,8 @@ pub enum EngineCommand {
         file_param: u64,
         path: String,
     },
+    /// Patterns (SPEC §20).
+    Pattern(patterns::PatternCommand),
 }
 
 /// Results from worker tasks.
@@ -299,6 +302,8 @@ pub struct Engine {
     rec: record::Recorder,
     rec_options: record::RecordOptions,
     rec_scope: RecordScope,
+    /// Patterns (SPEC §20).
+    patterns: patterns::Patterns,
     /// True after a resync: the tick grid is in phase with Resolume's beat.
     phase_synced: bool,
     /// The scheduler's bar phase comes from a MIDI Start or a Resync, not the first tick (SPEC §3.2).
@@ -349,6 +354,7 @@ impl Engine {
         let (structure_tx, structure) = watch::channel(StructureState::default());
         let (runtime_tx, runtime) = watch::channel(RuntimeState::default());
         let fades = fades::Fades::load(storage.dir());
+        let patterns = patterns::Patterns::load(storage.dir());
         let rec_options = {
             let s = crate::settings::Settings::load(storage.dir());
             record::RecordOptions::new(s.record_quantize.unwrap_or(1), s.record_latency_ms)
@@ -400,6 +406,7 @@ impl Engine {
             rec: record::Recorder::default(),
             rec_options,
             rec_scope: RecordScope::default(),
+            patterns,
             phase_synced: false,
             bar_synced: false,
             beat: None,
@@ -765,6 +772,9 @@ impl Engine {
                 let acts = self.scheduler.stop_all(StopMode::Release);
                 self.execute(acts);
             }
+        }
+        if structural {
+            self.patterns_follow_layers();
         }
         self.sync_plugin_params();
         self.try_deferred_start();
@@ -1245,6 +1255,7 @@ impl Engine {
                 self.execute(acts);
             }
             EngineCommand::Edit { op } => self.edit(&op),
+            EngineCommand::Pattern(cmd) => self.on_pattern(cmd),
             EngineCommand::Notice(text) => self.notice(text),
             EngineCommand::SaveNow => {
                 if let Some(saver) = self.saver.clone() {
@@ -1354,20 +1365,24 @@ impl Engine {
             _ => None,
         };
         match seq_core::edit::apply_with(model, op, index) {
-            Ok(new) => {
-                let old = self.model.take().expect("checked");
-                self.undo.push(old);
-                if self.undo.len() > MAX_UNDO {
-                    self.undo.remove(0);
-                }
-                self.redo.clear();
-                self.set_model(new);
-            }
+            Ok(new) => self.replace_model(new),
             Err(e) => {
                 self.notice(format!("edit rejected: {e}"));
                 self.structure_dirty = true; // re-send the unchanged model
             }
         }
+    }
+
+    /// A change to the sequence file that can be undone.
+    fn replace_model(&mut self, new: SeqFile) {
+        if let Some(old) = self.model.take() {
+            self.undo.push(old);
+            if self.undo.len() > MAX_UNDO {
+                self.undo.remove(0);
+            }
+        }
+        self.redo.clear();
+        self.set_model(new);
     }
 
     /// Clips of a deck: the live index, or the last one seen for a deck that is not live.
@@ -2230,6 +2245,7 @@ impl Engine {
             seq_layer: self.cfg.seq_layer.clone(),
             seq_prefix: self.cfg.seq_prefix.clone(),
             lut_effects: self.lut_effects.clone(),
+            patterns: self.patterns_view(),
         }
     }
 

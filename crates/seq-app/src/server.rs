@@ -465,6 +465,8 @@ enum ClientMsg {
         at: crate::engine::CuePoint,
     },
     CancelCue,
+    /// SPEC §20: patterns; `do` says what.
+    Pattern(crate::engine::patterns::PatternCommand),
     /// SPEC §7.9: what a recording takes.
     SetRecordScope {
         scope: crate::engine::view::RecordScope,
@@ -1705,6 +1707,7 @@ fn handle(ctx: &ServerCtx, text: &str) {
         ClientMsg::Start { seq } => EngineCommand::Start { seq },
         ClientMsg::Cue { seq, at } => EngineCommand::Cue { seq, at },
         ClientMsg::CancelCue => EngineCommand::CancelCue,
+        ClientMsg::Pattern(cmd) => EngineCommand::Pattern(cmd),
         ClientMsg::SetArmed { seq, bars } => EngineCommand::SetArmed { seq, bars },
         ClientMsg::SetRecordScope { scope } => EngineCommand::SetRecordScope(scope),
         ClientMsg::SetLaneMute { seq, lane, on } => EngineCommand::SetLaneMute { seq, lane, on },
@@ -2317,6 +2320,10 @@ mod tests {
                 at: crate::engine::CuePoint::EndOfPass { of: o },
                 ..
             } if o == of
+        ));
+        assert!(matches!(
+            p(r#"{"cmd":"pattern","do":"set_bank","layer":"L1","bank":2}"#.into()),
+            ClientMsg::Pattern(crate::engine::patterns::PatternCommand::SetBank { .. })
         ));
         assert!(matches!(
             p(r#"{"cmd":"cancel_cue"}"#.into()),

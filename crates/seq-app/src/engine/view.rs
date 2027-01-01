@@ -28,6 +28,8 @@ pub struct StructureState {
     pub seq_prefix: String,
     /// Resolume's LUT effects (composition, layers, live deck's clips) with their file paths (SPEC §14).
     pub lut_effects: Vec<resolume_client::composition::LutEffect>,
+    /// Patterns (SPEC §20).
+    pub patterns: super::patterns::PatternsView,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

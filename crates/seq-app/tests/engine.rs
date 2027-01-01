@@ -3205,3 +3205,168 @@ async fn record_scope_lanes_off_no_new_lanes_and_replace() {
     assert_eq!(lanes_now.len(), 2, "no lane for L3");
     h.app.shutdown().await;
 }
+
+// ---- patterns (SPEC §20) ----
+
+fn pattern_cmd(v: serde_json::Value) -> EngineCommand {
+    EngineCommand::Pattern(serde_json::from_value(v).unwrap())
+}
+
+const PAT: Uuid = Uuid::from_u128(0xD0);
+const PAT2: Uuid = Uuid::from_u128(0xD1);
+
+/// Makes a one-bar pattern `id` with the given (column, sixteenths) steps.
+fn make_pattern(h: &Harness, id: Uuid, name: &str, layer: &str, steps: &[(Option<u32>, u32)]) {
+    h.cmd(pattern_cmd(
+        json!({"do": "new", "id": id, "name": name, "layer": layer}),
+    ));
+    h.cmd(pattern_cmd(json!({"do": "set_bars", "id": id, "bars": 1})));
+    let steps: Vec<_> = steps
+        .iter()
+        .map(|(c, l)| json!({"column": c, "length": l}))
+        .collect();
+    h.cmd(pattern_cmd(json!({"do": "edit", "op":
+        {"op": "insert_steps", "seq": id, "lane": 0, "index": 0, "steps": steps}})));
+}
+
+/// Every pattern step plays the slot of its layer's bank; the next pattern takes over on the bar.
+#[tokio::test]
+async fn patterns_play_their_banks_and_replace_each_other_on_the_bar() {
+    let h = harness().await;
+    // Something in columns 1, 2, 5 and 6 of L1, whatever the sample composition has there.
+    h.mock.edit(|v| {
+        for c in [0, 1, 4, 5] {
+            let clip = &mut v["layers"][0]["clips"][c];
+            clip["name"]["value"] = format!("P{c}").into();
+            clip["connected"]["value"] = "Disconnected".into();
+            clip["video"] = json!({"fileinfo": null, "description": "Blank"});
+        }
+    });
+    h.structure(|s| {
+        s.decks.iter().filter(|d| d.live).any(|d| {
+            d.layers
+                .iter()
+                .any(|l| l.name == "L1" && l.clips.iter().any(|c| c.name == "P5"))
+        })
+    })
+    .await;
+    make_pattern(&h, PAT, "One", "L1", &[(Some(1), 4), (Some(2), 4)]);
+    make_pattern(&h, PAT2, "Two", "L1", &[(Some(2), 16)]);
+    let s = h
+        .structure(|s| {
+            s.patterns.patterns.len() == 2
+                && s.patterns.patterns[1].view.sequence.pass_length() == 16
+        })
+        .await;
+    assert!(s.patterns.bank_count >= 2);
+
+    h.ticks(1); // phase 0
+    h.cmd(pattern_cmd(json!({"do": "start", "id": PAT})));
+    h.runtime(|r| r.running.len() == 1 && r.running[0].seq == PAT)
+        .await;
+    assert_eq!(h.osc(1).await, vec![connect(1, 1)]);
+
+    // Another bank: from the next step, without a restart.
+    h.ticks(10);
+    h.cmd(pattern_cmd(
+        json!({"do": "set_bank", "layer": "L1", "bank": 1}),
+    ));
+    h.structure(|s| s.patterns.banks.get("L1") == Some(&1))
+        .await;
+    h.ticks(14);
+    assert_eq!(h.osc(2).await[1], connect(1, 6));
+    // The lane is shorter than the bar: a rest to its end.
+    h.ticks(24);
+    assert_eq!(h.osc(4).await[2..].to_vec(), clear(1).to_vec());
+
+    h.cmd(pattern_cmd(json!({"do": "start", "id": PAT2})));
+    h.runtime(|r| r.pending.len() == 1 && r.running.len() == 1)
+        .await;
+    h.ticks(47);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(h.mock.osc_log().len(), 4, "plays on to the bar");
+    h.ticks(1);
+    assert_eq!(h.osc(5).await[4], connect(1, 6));
+    h.runtime(|r| r.running.len() == 1 && r.running[0].seq == PAT2)
+        .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(h.mock.osc_log().len(), 5, "no clear in between");
+
+    h.cmd(pattern_cmd(json!({"do": "stop"})));
+    h.runtime(|r| r.running.is_empty()).await;
+    h.app.shutdown().await;
+
+    // Patterns and banks are on disk.
+    let path = h.dir.path().join("patterns.json");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let saved = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str::<seq_core::pattern::PatternFile>(&t).ok());
+            if saved.is_some_and(|f| f.patterns.len() == 2 && f.banks["dev"]["L1"] == 1) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("patterns.json");
+}
+
+#[tokio::test]
+async fn patterns_are_edited_undone_and_copied_to_a_sequence() {
+    let h = harness().await;
+    h.cmd(pattern_cmd(json!({"do": "starter_set"})));
+    let s = h.structure(|s| s.patterns.patterns.len() >= 6).await;
+    let p = &s.patterns.patterns[0];
+    let layers: Vec<&str> = p
+        .view
+        .sequence
+        .lanes
+        .iter()
+        .map(|l| l.layer.as_str())
+        .collect();
+    assert_eq!(layers, ["L3", "L2", "L1"], "like Resolume: top layer first");
+    let id = p.view.sequence.id;
+    let steps = p.view.sequence.lanes[2].steps.len();
+
+    // A column beyond D is refused; a good edit can be undone.
+    h.cmd(pattern_cmd(json!({"do": "edit", "op":
+        {"op": "set_step_column", "seq": id, "lane": 2, "index": 0, "column": 5}})));
+    h.runtime(|r| r.notices.iter().any(|n| n.contains("A to D")))
+        .await;
+    h.cmd(pattern_cmd(json!({"do": "edit", "op":
+        {"op": "remove_step", "seq": id, "lane": 2, "index": 0}})));
+    h.structure(|s| s.patterns.patterns[0].view.sequence.lanes[2].steps.len() == steps - 1)
+        .await;
+    h.cmd(pattern_cmd(json!({"do": "undo"})));
+    h.structure(|s| s.patterns.patterns[0].view.sequence.lanes[2].steps.len() == steps)
+        .await;
+
+    // As a sequence: clip lanes, one pass as long as the pattern.
+    let new = Uuid::from_u128(0xE0);
+    h.cmd(pattern_cmd(
+        json!({"do": "to_sequence", "id": id, "new": new}),
+    ));
+    let s = h
+        .structure(|s| {
+            s.decks
+                .iter()
+                .flat_map(|d| &d.sequences)
+                .any(|v| v.sequence.id == new)
+        })
+        .await;
+    let seq = s
+        .decks
+        .iter()
+        .flat_map(|d| &d.sequences)
+        .find(|v| v.sequence.id == new)
+        .unwrap();
+    assert_eq!(seq.pass_sixteenths, 16);
+    assert!(seq
+        .sequence
+        .lanes
+        .iter()
+        .all(|l| l.mode == seq_core::LaneMode::Clip));
+    h.app.shutdown().await;
+}
