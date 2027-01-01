@@ -25,7 +25,8 @@ pub const BANK_SIZE: u32 = 4;
 /// Lengths a pattern can have, in bars.
 pub const PATTERN_BARS: [u32; 5] = [1, 2, 4, 8, 16];
 /// Version of the pattern file.
-pub const PATTERN_FILE_VERSION: u32 = 1;
+/// 2: lanes may have an opacity curve (format v5 of sequences). Version 1 files load unchanged.
+pub const PATTERN_FILE_VERSION: u32 = 2;
 /// The deck name patterns are kept under while they are edited (they belong to no Resolume deck).
 pub const PATTERN_DECK: &str = "patterns";
 
@@ -69,7 +70,7 @@ impl PatternFile {
 
     /// Checks what [`crate::validate`] checks for sequences and the rules of patterns.
     pub fn check(&self) -> Result<(), String> {
-        if self.version != PATTERN_FILE_VERSION {
+        if !(1..=PATTERN_FILE_VERSION).contains(&self.version) {
             return Err(format!("unknown pattern file version {}", self.version));
         }
         let file = as_seq_file(self.patterns.iter().map(|p| p.sequence.clone()));
@@ -278,6 +279,7 @@ pub fn new_pattern(id: Uuid, name: String, bars: u32, layers: &[String]) -> Patt
 
 pub fn new_lane(layer: String) -> Lane {
     Lane {
+        opacity: Vec::new(),
         layer,
         mode: LaneMode::Slot,
         end: LaneEnd::LoopToEnd,

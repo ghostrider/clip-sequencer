@@ -42,7 +42,7 @@ fn full_fixture_round_trips() {
 #[test]
 fn spec_example_maps_to_model() {
     let file = from_json(SPEC_EXAMPLE).unwrap();
-    assert_eq!(file.version, 4);
+    assert_eq!(file.version, 5);
     assert_eq!(file.composition, "MyShow");
     let seq = &file.decks["Act 1"].sequences[0];
     assert_eq!(seq.id.to_string(), "6f1c2a9e-0d5b-4c1e-9a0f-2f7d4c1b8e11");
@@ -119,9 +119,9 @@ fn spec_example_maps_to_model() {
 #[test]
 fn v3_file_migrates_unchanged_but_for_version_and_start() {
     let file = from_json(SPEC_EXAMPLE_V3).unwrap();
-    assert_eq!(file.version, 4);
+    assert_eq!(file.version, 5);
     let mut expected: Value = serde_json::from_str(SPEC_EXAMPLE_V3).unwrap();
-    expected["version"] = 4.into();
+    expected["version"] = 5.into();
     for seq in expected["decks"]["Act 1"]["sequences"]
         .as_array_mut()
         .unwrap()
@@ -140,7 +140,7 @@ const DEMO_V3: &str = include_str!("../../../docs/samples/demo-v3.seq.json");
 #[test]
 fn demo_sample_round_trips_and_its_v3_copy_migrates_to_it() {
     assert_round_trip(DEMO);
-    assert_eq!(seq_core::file_version(DEMO), Some(4));
+    assert_eq!(seq_core::file_version(DEMO), Some(5));
     assert_eq!(seq_core::file_version(DEMO_V3), Some(3));
     assert_eq!(from_json(DEMO_V3).unwrap(), from_json(DEMO).unwrap());
 }

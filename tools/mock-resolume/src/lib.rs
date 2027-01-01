@@ -473,14 +473,22 @@ async fn osc_loop(sock: UdpSocket, sh: Shared) {
                     _ => None,
                 })
                 .collect();
+            let floats: Vec<f32> = m
+                .args
+                .iter()
+                .filter_map(|a| match a {
+                    rosc::OscType::Float(f) => Some(*f),
+                    _ => None,
+                })
+                .collect();
             let delay = *sh.osc_delay.lock().unwrap();
             if delay.is_zero() {
-                sh.apply(|s| s.osc(&m.addr, &ints, at));
+                sh.apply(|s| s.osc_with_floats(&m.addr, &ints, floats, at));
             } else {
                 let sh = sh.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(delay).await;
-                    sh.apply(|s| s.osc(&m.addr, &ints, at));
+                    sh.apply(|s| s.osc_with_floats(&m.addr, &ints, floats, at));
                 });
             }
         }

@@ -15,6 +15,7 @@ pub mod edit;
 pub mod file;
 pub mod index;
 pub mod model;
+pub mod opacity;
 pub mod pattern;
 pub mod record;
 pub mod resolve;

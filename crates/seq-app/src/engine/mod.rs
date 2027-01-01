@@ -5,6 +5,7 @@
 //! in worker tasks that report back through [`Aux`] messages.
 
 mod fades;
+mod opacity;
 pub mod patterns;
 mod record;
 pub mod view;
@@ -248,6 +249,10 @@ pub struct Engine {
     composition_at: Instant,
     index: Option<CompositionIndex>,
     states: HashMap<u64, ClipState>,
+    /// Each clip's own opacity from the last composition push (SPEC §20).
+    opacities: HashMap<u64, f64>,
+    /// Clips an opacity curve drives or drove, until their opacity is back.
+    curves: HashMap<u64, opacity::CurveClip>,
     deck_cache: HashMap<String, CompositionIndex>,
     params: HashMap<u64, ParamTarget>,
     /// Subscriptions requested but not yet acknowledged by Resolume.
@@ -373,6 +378,8 @@ impl Engine {
             composition_at: Instant::now(),
             index: None,
             states: HashMap::new(),
+            opacities: HashMap::new(),
+            curves: HashMap::new(),
             deck_cache: HashMap::new(),
             params: HashMap::new(),
             unacked: std::collections::HashSet::new(),
@@ -585,6 +592,7 @@ impl Engine {
                 self.request_upcoming_slots(at);
                 let actions = self.scheduler.on_tick();
                 self.execute(actions);
+                self.drive_curves();
                 self.update_beat();
                 self.record_tick(at);
                 if !self.snapshots.is_empty() {
@@ -717,6 +725,7 @@ impl Engine {
             tempo,
             lut_effects,
             transitions,
+            opacities,
         } = snap;
         let old_live = self.index.as_ref().and_then(|i| i.live_deck.clone());
         let new_live = index.live_deck.clone();
@@ -735,6 +744,7 @@ impl Engine {
             self.structure_dirty = true;
         }
         self.states = states;
+        self.set_opacities(opacities);
         self.tempo_ctl = tempo;
         self.feed_resolume_state();
 

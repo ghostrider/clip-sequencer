@@ -493,6 +493,8 @@ pub struct LaneStatus {
     pub layer_id: Option<u64>,
     /// Current step, `None` before/after the lane's steps (hold/clear lanes past their end).
     pub step: Option<usize>,
+    /// Ticks into the current step and the step's length in ticks (the opacity curve, SPEC §20).
+    pub step_pos: Option<(u64, u64)>,
     /// The option (0 = the step's own) the current step played; `None` when its condition kept
     /// it from playing (format v4).
     pub option: Option<usize>,
@@ -986,17 +988,25 @@ impl Scheduler {
                     .lanes
                     .iter()
                     .zip(&r.spec.lanes)
-                    .map(|(rt, lane)| LaneStatus {
-                        state: rt.state,
-                        mute: rt.mute,
-                        solo: rt.solo,
-                        silent: rt.silent,
-                        option: rt.option,
-                        layer_id: lane.layer_id,
-                        step: match rt.state {
+                    .map(|(rt, lane)| {
+                        let step = match rt.state {
                             LaneState::Inactive => None,
                             _ => rt.step_at(lane.end, r.pos),
-                        },
+                        };
+                        let step_pos = step.and_then(|i| {
+                            let lp = rt.lane_pos(lane.end, r.pos)?;
+                            Some((lp - rt.starts[i], lane.steps[i].ticks))
+                        });
+                        LaneStatus {
+                            state: rt.state,
+                            mute: rt.mute,
+                            solo: rt.solo,
+                            silent: rt.silent,
+                            option: rt.option,
+                            layer_id: lane.layer_id,
+                            step,
+                            step_pos,
+                        }
                     })
                     .collect(),
             })

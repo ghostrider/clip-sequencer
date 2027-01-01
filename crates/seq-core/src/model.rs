@@ -349,6 +349,8 @@ pub struct Lane {
     /// Default transition of the lane's steps (format v4, SPEC §7.7).
     pub transition: Option<Transition>,
     pub steps: Vec<Step>,
+    /// Opacity curve of each block's clip (format v5, SPEC §20); empty = none.
+    pub opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 /// What a lane's steps reference (SPEC §4.5).
@@ -381,6 +383,8 @@ struct LaneRepr {
     transition: Option<Transition>,
     #[serde(default)]
     steps: Vec<StepRepr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    opacity: Vec<crate::opacity::CurvePoint>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -552,12 +556,14 @@ impl TryFrom<LaneRepr> for Lane {
                 }
             })
             .collect::<Result<_, _>>()?;
+        crate::opacity::check(&r.opacity).map_err(|e| format!("lane \"{layer}\": {e}"))?;
         Ok(Lane {
             layer: r.layer,
             mode: r.mode,
             end: r.end,
             transition: r.transition,
             steps,
+            opacity: r.opacity,
         })
     }
 }
@@ -570,6 +576,7 @@ impl From<Lane> for LaneRepr {
             mode,
             end: l.end,
             transition: l.transition,
+            opacity: l.opacity,
             steps: l
                 .steps
                 .into_iter()
@@ -797,6 +804,7 @@ mod tests {
 
     fn lane(lengths: &[u32]) -> Lane {
         Lane {
+            opacity: Vec::new(),
             layer: "BG".into(),
             mode: LaneMode::Clip,
             end: LaneEnd::Hold,

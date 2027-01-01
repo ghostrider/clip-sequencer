@@ -5,6 +5,7 @@
 //! - Layer clear: `/composition/layers/{L}/clear` int 1 then int 0. The clear button is
 //!   edge-triggered; without the release the next clear is ignored.
 //! - Deck select: `/composition/decks/{n}/select` int 1.
+//! - Clip opacity: `/composition/layers/{L}/clips/{C}/video/opacity` float 0–1 (notes §21).
 //!
 //! Indices are 1-based, the same as REST.
 
@@ -42,6 +43,18 @@ impl OscSender {
         let packet = OscPacket::Message(OscMessage {
             addr: addr.to_owned(),
             args: ints.iter().map(|&i| OscType::Int(i)).collect(),
+        });
+        let bytes = rosc::encoder::encode(&packet)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        self.socket.send_to(&bytes, self.target)?;
+        Ok(())
+    }
+
+    /// Sets a clip's own opacity (0–1): `/composition/layers/{L}/clips/{C}/video/opacity` float (notes §21).
+    pub fn clip_opacity(&self, layer: usize, column: usize, value: f32) -> io::Result<()> {
+        let packet = OscPacket::Message(OscMessage {
+            addr: format!("/composition/layers/{layer}/clips/{column}/video/opacity"),
+            args: vec![OscType::Float(value)],
         });
         let bytes = rosc::encoder::encode(&packet)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;

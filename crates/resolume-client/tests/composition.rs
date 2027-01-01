@@ -83,6 +83,21 @@ fn connected_sample_reports_state_and_connect_changes_do_not_change_the_index() 
     assert_ne!(connected.states, plain.states);
 }
 
+#[test]
+fn clip_opacities_are_read_and_are_not_structure() {
+    let plain = parse_composition(DECK2).unwrap();
+    let mut v: Value = serde_json::from_str(DECK2).unwrap();
+    let clip_id = clip_mut(&mut v, 1, 2)["id"].as_u64().unwrap();
+    assert_eq!(plain.opacities.get(&clip_id), Some(&1.0));
+    clip_mut(&mut v, 1, 2)["video"]["opacity"]["value"] = 0.25.into();
+    let dimmed = parse_composition_value(&v).unwrap();
+    assert_eq!(dimmed.opacities.get(&clip_id), Some(&0.25));
+    assert_eq!(
+        dimmed.index, plain.index,
+        "an opacity change must not look like a structural change"
+    );
+}
+
 // ---- scenario helpers: edit composition JSON like Resolume does ----
 
 fn layers_mut(v: &mut Value) -> &mut Vec<Value> {
@@ -174,6 +189,7 @@ fn sequence_from(v: &Value, lanes: &[(&str, &[(usize, usize)])]) -> Sequence {
         lanes: lanes
             .iter()
             .map(|(layer, cells)| Lane {
+                opacity: Vec::new(),
                 layer: (*layer).into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::LoopToEnd,

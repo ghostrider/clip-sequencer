@@ -110,10 +110,11 @@ fn read(path: &Path) -> Result<PatternFile, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(PatternFile::default()),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    let file: PatternFile =
+    let mut file: PatternFile =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     file.check()
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    file.version = pattern::PATTERN_FILE_VERSION; // 1 → 2: nothing to convert
     Ok(file)
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "composition": "MyShow",
   "decks": {
     "Act 1": {
@@ -32,6 +32,7 @@
               "layer": "FG",
               "mode": "slot",
               "end": "loop_to_end",
+              "opacity": [[0.0, 1.0], [0.75, 1.0], [1.0, 0.0]],
               "steps": [
                 { "column": 1, "length": 16, "when": { "is": "cycle", "pass": 2, "of": 2 } },
                 { "column": 2, "length": 16, "choices": [3, 4], "pick": "random" },

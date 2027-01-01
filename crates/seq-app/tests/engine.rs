@@ -962,7 +962,7 @@ async fn format_v4_edits_are_saved_and_undoable() {
     h.runtime(|r| r.saved > 0).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let text = std::fs::read_to_string(h.dir.path().join("dev.seq.json")).unwrap();
-    assert_eq!(seq_core::file_version(&text), Some(4));
+    assert_eq!(seq_core::file_version(&text), Some(u64::from(seq_core::FORMAT_VERSION)));
     assert_eq!(
         seq_core::from_json(&text)
             .unwrap()
@@ -3387,5 +3387,79 @@ async fn patterns_are_edited_undone_and_copied_to_a_sequence() {
         .lanes
         .iter()
         .all(|l| l.mode == seq_core::LaneMode::Clip));
+    h.app.shutdown().await;
+}
+
+/// SPEC §20: a lane's opacity curve sets its block's clip by OSC while the block plays, stretched to the block, and
+/// the clip gets its opacity from before back once it no longer plays.
+#[tokio::test]
+async fn opacity_curve_drives_the_clip_and_puts_it_back() {
+    use seq_core::edit::EditOp;
+    use seq_core::opacity::CurvePoint;
+    let h = harness().await;
+    h.cmd(EngineCommand::Edit {
+        op: EditOp::SetLaneOpacity {
+            seq: SEQ_A,
+            lane: 0,
+            points: vec![CurvePoint::new(0, 1000), CurvePoint::new(1000, 0)],
+        },
+    });
+    h.structure(|s| {
+        s.decks
+            .iter()
+            .flat_map(|d| &d.sequences)
+            .any(|v| v.sequence.id == SEQ_A && !v.sequence.lanes[0].opacity.is_empty())
+    })
+    .await;
+    h.cmd(EngineCommand::Start { seq: SEQ_A });
+    h.runtime(|r| r.running.len() == 1).await;
+    // Lane 0 (L2): Twisted for 8 eighths (a version 1 file) = 96 ticks, then Liquid. A quarter of the first block,
+    // slowly enough for the curve's ~40 values a second.
+    for _ in 0..24 {
+        h.ticks(1);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let opacity = |l: usize, c: usize| format!("/composition/layers/{l}/clips/{c}/video/opacity");
+    let sent: Vec<f32> = h
+        .mock
+        .osc_log()
+        .into_iter()
+        .filter(|r| r.addr == opacity(2, 1))
+        .filter_map(|r| r.floats.first().copied())
+        .collect();
+    assert!(sent.len() >= 10, "{sent:?}");
+    assert!(sent.windows(2).all(|w| w[1] < w[0]), "going down: {sent:?}");
+    let last = *sent.last().unwrap();
+    // Eased: at a quarter of the way down, 1 - (1 - cos(π/4)) / 2 ≈ 0.85.
+    assert!(
+        (last - 0.85).abs() < 0.03,
+        "a quarter into the block: {sent:?}"
+    );
+    assert!(
+        h.mock.osc_log().iter().all(|r| r.addr != opacity(1, 2)),
+        "the other lane has no curve"
+    );
+
+    // Liquid takes over on L2: Twisted no longer plays and gets its opacity back (1.0 in the sample).
+    h.ticks(72);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        h.ticks(1);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let back = h
+            .mock
+            .osc_log()
+            .into_iter()
+            .filter(|r| r.addr == opacity(2, 1))
+            .filter_map(|r| r.floats.first().copied())
+            .next_back();
+        if back == Some(1.0) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Twisted's opacity not put back: {back:?}"
+        );
+    }
     h.app.shutdown().await;
 }

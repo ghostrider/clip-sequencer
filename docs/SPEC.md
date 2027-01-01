@@ -256,7 +256,7 @@ automatically. Sequences are grouped by deck name.
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "composition": "MyShow",
   "decks": {
     "Act 1": {
@@ -289,6 +289,7 @@ automatically. Sequences are grouped by deck name.
               "layer": "FG",
               "mode": "slot",
               "end": "loop_to_end",
+              "opacity": [[0.0, 1.0], [0.75, 1.0], [1.0, 0.0]],
               "steps": [
                 { "column": 1, "length": 16, "when": { "is": "cycle", "pass": 2, "of": 2 } },
                 { "column": 2, "length": 16, "choices": [3, 4], "pick": "random" },
@@ -318,6 +319,11 @@ automatically. Sequences are grouped by deck name.
   0–256 (`0` = cut); the UI shows it in beats. `blend`: a Resolume blend mode name, 1–64 characters; absent = keep
   the layer's original blend mode. A step's own `transition` wins over the lane's. Which transition a step gets
   and how it is applied: §7.7.
+- `opacity` (lane, version 5, optional, decided 2027-01-01): the opacity curve of each block (§20). A list of 2–32
+  points `[at, value]`: `at` the place in the block (0 = its start, 1 = its end), `value` the opacity 0–1; the
+  first point at 0, the last at 1, `at` never going back (two at the same place make a jump). Each block gets the
+  curve stretched to its own length, and it sets the opacity of the block's **clip**, not of the layer. Between
+  points it eases (half cosine). Absent or empty = no curve. Versions 1–4 have none; a v4 file loads unchanged.
 - `tie` (step, version 4, optional, decided 2026-11-27): `true` ties the step to the step **directly before** it
   in its lane (across the loop: the lane's last step of the pass before). When the step starts and its picked
   clip (or column) is the one the lane's layer still plays, nothing is sent: the clip plays on, no restart, no
@@ -1492,7 +1498,15 @@ sequence file (§6) is unchanged. A file that can't be read is reported and neve
 error }`. Command `pattern` with `do`: `start`, `stop`, `new`, `duplicate`, `delete`, `set_bars`, `add_lane`,
 `set_bank`, `edit` (an edit of §9.6), `to_sequence`, `starter_set`, `undo`, `redo`.
 
-**Not yet:** the opacity curve, drawn in each lane but applied to the **clip** of each block, not to the layer
-(decided 2027-01-01: a layer curve works against the layer fader by hand and hits both clips of a transition). It needs a probe of how often Resolume takes an opacity value, by WebSocket and
-OSC, and a field in the sequence file so that "To sequence" keeps it), half / double speed, shuffle, clips from the
-Video Library into a bank, MIDI pads.
+**Opacity curve** (M43, decided 2027-01-01; in patterns and in sequences): one curve per lane, drawn under its
+blocks, stretched to each block and applied to the **clip** of the block, not to the layer (a layer curve works
+against the layer fader by hand and hits both clips of a transition). File: lane `opacity` (§6, format v5). While a
+block plays, the engine sends the curve's value on every clock tick, at most one value per clip every 25 ms and
+only when it changed, by OSC `/composition/layers/{L}/clips/{C}/video/opacity` (notes §21: smooth, no composition
+pushes). A clip the curve touched gets the opacity it had before (from the composition) once it no longer plays,
+after its fade out. Blocks that rest or hit an empty slot have no curve. Editing: lane inspector Add / Remove;
+drag a point (the first and last only up and down), double-click the strip adds a point, double-click a point
+removes it. A running pattern follows a changed curve at once; a running sequence keeps the one it started with
+(§7.1).
+
+**Not yet:** half / double speed, shuffle, clips from the Video Library into a bank, MIDI pads.

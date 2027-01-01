@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 pub struct OscRecord {
     pub at: Instant,
     pub addr: String,
+    /// Int arguments; floats count here cut to ints (as before), and in full in `floats`.
     pub args: Vec<i32>,
+    pub floats: Vec<f32>,
 }
 
 /// What a state change caused, for the publisher in `lib.rs`.
@@ -241,11 +243,27 @@ impl State {
         changes
     }
 
+    /// [`Self::osc`], keeping the message's float arguments in the log (opacity, notes §21).
+    pub fn osc_with_floats(
+        &mut self,
+        addr: &str,
+        ints: &[i32],
+        floats: Vec<f32>,
+        at: Instant,
+    ) -> Changes {
+        let changes = self.osc(addr, ints, at);
+        if let Some(r) = self.osc_log.last_mut() {
+            r.floats = floats;
+        }
+        changes
+    }
+
     pub fn osc(&mut self, addr: &str, ints: &[i32], at: Instant) -> Changes {
         self.osc_log.push(OscRecord {
             at,
             addr: addr.to_owned(),
             args: ints.to_vec(),
+            floats: Vec::new(),
         });
         let parts: Vec<&str> = addr.trim_start_matches('/').split('/').collect();
         let num = |s: &str| s.parse::<usize>().ok();

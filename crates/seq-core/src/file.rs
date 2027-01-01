@@ -2,7 +2,9 @@
 //!
 //! Version handling: the file is read once for its `version` field only, then parsed typed.
 //!
-//! - Version 4 (current, release 0.5): `start` is an object (`immediate` / `beat` / `bar` + `bars`);
+//! - Version 5 (current, M43): lane `opacity`, the opacity curve of each block's clip (SPEC §20). Otherwise as v4;
+//!   a v4 file loads unchanged and is written as v5 at the next save.
+//! - Version 4 (release 0.5): `start` is an object (`immediate` / `beat` / `bar` + `bars`);
 //!   optional `sections`, lane and step `transition`, step `when`, `choices`, `pick`, `tie` (SPEC §6).
 //! - Version 3 (M13): lane `mode` (`"clip"` | `"slot"`) and slot steps with `column` (SPEC §4.5).
 //!   Lengths in sixteenths as in v2.
@@ -23,7 +25,7 @@ use crate::model::{AfterLastPass, Deck, Lane, LaneMode, Repeat, SeqFile, Sequenc
 use crate::validate::{validate, ValidationError};
 
 /// The format version this build reads and writes.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -47,6 +49,8 @@ pub enum LoadError {
         field: &'static str,
         path: String,
     },
+    #[error("version {version} files have no opacity curves (lane \"opacity\" at {path}); it needs version 5")]
+    OpacityBeforeV5 { version: u64, path: String },
     #[error("{} problem(s) in sequence file:\n{}", .0.len(), list(.0))]
     Invalid(Vec<ValidationError>),
 }
@@ -75,7 +79,7 @@ pub fn from_json(text: &str) -> Result<SeqFile, LoadError> {
     let probe: VersionProbe = serde_json::from_str(text)?;
     let version = match probe.version {
         None => return Err(LoadError::MissingVersion),
-        Some(v @ 1..=4) => v,
+        Some(v @ 1..=5) => v,
         Some(v) if v > u64::from(FORMAT_VERSION) => {
             return Err(LoadError::TooNew {
                 found: v,
@@ -85,13 +89,18 @@ pub fn from_json(text: &str) -> Result<SeqFile, LoadError> {
         Some(v) => return Err(LoadError::Unsupported { found: v }),
     };
     // Parse from the text (not from a Value) so serde errors keep line and column.
-    let mut file: SeqFile = if version == 4 {
+    let mut file: SeqFile = if version >= 4 {
         serde_json::from_str(text)?
     } else {
         let legacy: LegacyFile = serde_json::from_str(text)?;
         legacy.check(version)?;
         legacy.into_current()
     };
+    if version < 5 {
+        if let Some(path) = opacity_path(&file) {
+            return Err(LoadError::OpacityBeforeV5 { version, path });
+        }
+    }
     if version < 3 && uses_slot_lanes(&file) {
         return Err(LoadError::SlotLaneBeforeV3 { version });
     }
@@ -209,6 +218,16 @@ impl LegacyFile {
 }
 
 /// Slot lanes (lane `mode`, step `column`) exist from version 3 on.
+/// Where the first lane with an opacity curve is (`deck / sequence / lane n`).
+fn opacity_path(file: &SeqFile) -> Option<String> {
+    file.decks.iter().find_map(|(deck, d)| {
+        d.sequences.iter().find_map(|s| {
+            let i = s.lanes.iter().position(|l| !l.opacity.is_empty())?;
+            Some(format!("{deck} / {} / lane {}", s.name, i + 1))
+        })
+    })
+}
+
 fn uses_slot_lanes(file: &SeqFile) -> bool {
     file.decks
         .values()
@@ -258,8 +277,8 @@ mod tests {
             Err(LoadError::MissingVersion)
         ));
         assert!(matches!(
-            from_json(r#"{"version":5,"composition":"x","decks":{}}"#),
-            Err(LoadError::TooNew { found: 5, .. })
+            from_json(r#"{"version":6,"composition":"x","decks":{}}"#),
+            Err(LoadError::TooNew { found: 6, .. })
         ));
         assert!(matches!(
             from_json(r#"{"version":0,"composition":"x","decks":{}}"#),
@@ -273,15 +292,46 @@ mod tests {
         "lanes":[{"layer":"BG","end":"hold","steps":[{"clip":null,"length":8},{"clip":null,"length":3}]}]}]}}}"#;
 
     #[test]
+    fn opacity_curves_need_version_5_and_v4_loads_unchanged() {
+        let v4 = V1
+            .replace(r#""version":1"#, r#""version":4"#)
+            .replace(r#""start":"immediate""#, r#""start":{"mode":"immediate"}"#);
+        let f = from_json(&v4).unwrap();
+        assert_eq!(f.version, 5);
+        assert!(f.decks["A"].sequences[0].lanes[0].opacity.is_empty());
+        assert!(!to_json(&f).contains("opacity"));
+
+        let curved = v4.replace(
+            r#""end":"hold","#,
+            r#""end":"hold","opacity":[[0,1],[1,0]],"#,
+        );
+        assert!(matches!(
+            from_json(&curved),
+            Err(LoadError::OpacityBeforeV5 { version: 4, .. })
+        ));
+        let v5 = curved.replace(r#""version":4"#, r#""version":5"#);
+        let f = from_json(&v5).unwrap();
+        let lane = &f.decks["A"].sequences[0].lanes[0];
+        assert_eq!(lane.opacity.len(), 2);
+        assert_eq!(from_json(&to_json(&f)).unwrap(), f, "round trip");
+
+        let bad = v5.replace("[[0,1],[1,0]]", "[[0,1],[0.5,0]]");
+        assert!(
+            matches!(from_json(&bad), Err(LoadError::Json(_))),
+            "must end at 1"
+        );
+    }
+
+    #[test]
     fn v1_lengths_are_migrated_to_sixteenths() {
         let f = from_json(V1).unwrap();
         assert_eq!(f.version, FORMAT_VERSION);
         let lane = &f.decks["A"].sequences[0].lanes[0];
         let lengths: Vec<u32> = lane.steps.iter().map(|s| s.length).collect();
         assert_eq!(lengths, [16, 6]);
-        // Saved as v4 and read back: no second doubling.
+        // Saved as the current version and read back: no second doubling.
         let text = to_json(&f);
-        assert_eq!(file_version(&text), Some(4));
+        assert_eq!(file_version(&text), Some(u64::from(FORMAT_VERSION)));
         assert_eq!(from_json(&text).unwrap(), f);
     }
 
@@ -300,7 +350,7 @@ mod tests {
     fn v2_loads_unchanged_as_v4() {
         let v2 = V1.replace(r#""version":1"#, r#""version":2"#);
         let f = from_json(&v2).unwrap();
-        assert_eq!(f.version, 4);
+        assert_eq!(f.version, FORMAT_VERSION);
         let lengths: Vec<u32> = f.decks["A"].sequences[0].lanes[0]
             .steps
             .iter()
@@ -411,7 +461,7 @@ mod tests {
             );
         }
         let v3 = slot.replace(r#""version":1"#, r#""version":3"#);
-        assert_eq!(from_json(&v3).unwrap().version, 4);
+        assert_eq!(from_json(&v3).unwrap().version, FORMAT_VERSION);
         let step = from_json(&v3).unwrap().decks["A"].sequences[0].lanes[0].steps[0].clone();
         assert_eq!((step.column, step.length), (Some(1), 8));
     }

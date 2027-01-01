@@ -546,6 +546,7 @@ mod tests {
             .layer("BG", &[Some((10, "Tunnel", Some("tunnel.mov")))])
             .build();
         let lane = Lane {
+            opacity: Vec::new(),
             layer: "BG".into(),
             mode: crate::model::LaneMode::Clip,
             end: LaneEnd::Hold,
@@ -693,6 +694,7 @@ mod tests {
             .layer("Layer #", &[None])
             .build();
         let lane = |layer: &str| Lane {
+            opacity: Vec::new(),
             layer: layer.into(),
             mode: crate::model::LaneMode::Clip,
             end: LaneEnd::Hold,
@@ -724,6 +726,7 @@ mod tests {
             after_last_pass: AfterLastPass::Clear,
             sections: Vec::new(),
             lanes: vec![Lane {
+                opacity: Vec::new(),
                 layer: "BG".into(),
                 mode: crate::model::LaneMode::Clip,
                 end: LaneEnd::LoopToEnd,
@@ -836,6 +839,7 @@ mod tests {
 
     fn slot_lane(layer: &str, columns: &[Option<u32>]) -> Lane {
         Lane {
+            opacity: Vec::new(),
             layer: layer.into(),
             mode: LaneMode::Slot,
             end: LaneEnd::Hold,
@@ -889,6 +893,7 @@ mod tests {
     fn convert_clip_lane_to_slots_and_back() {
         let idx = base();
         let clip_lane = Lane {
+            opacity: Vec::new(),
             layer: "BG".into(),
             mode: LaneMode::Clip,
             end: LaneEnd::Hold,
@@ -1016,6 +1021,7 @@ mod tests {
         use crate::model::{Pick, Transition, When};
         let idx = base();
         let clip_lane = Lane {
+            opacity: Vec::new(),
             layer: "BG".into(),
             mode: LaneMode::Clip,
             end: LaneEnd::Hold,

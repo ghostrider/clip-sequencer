@@ -41,6 +41,9 @@ pub struct CompositionSnapshot {
     pub lut_effects: Vec<LutEffect>,
     /// Each layer's transition at the time of the push, by layer id (notes §19).
     pub transitions: HashMap<u64, LayerTransition>,
+    /// Each clip's own opacity (`clip.video.opacity`, 0–1) at the time of the push, by clip id (notes §21).
+    /// Clips without video (empty slots) are left out.
+    pub opacities: HashMap<u64, f64>,
 }
 
 /// One instance of Resolume's LUT effect: its `LUT 3D` file parameter and where it sits.
@@ -203,6 +206,7 @@ fn build(raw: RawComposition) -> CompositionSnapshot {
     let mut states = HashMap::new();
     let mut lut_effects: Vec<LutEffect> = Vec::new();
     let mut transitions = HashMap::new();
+    let mut opacities = HashMap::new();
     let piano_default = raw
         .cliptriggerstyle
         .as_ref()
@@ -248,6 +252,9 @@ fn build(raw: RawComposition) -> CompositionSnapshot {
         });
         for (ci, mut clip) in layer.clips.into_iter().enumerate() {
             let effects = clip.video.as_mut().map(|v| std::mem::take(&mut v.effects));
+            if let Some(o) = clip.video.as_ref().and_then(|v| v.opacity.as_ref()) {
+                opacities.insert(clip.id, o.value);
+            }
             let clip_name = clip.name.value.clone();
             add_luts(effects.unwrap_or_default(), &|| LutPlace::Clip {
                 layer: layer_index,
@@ -280,6 +287,7 @@ fn build(raw: RawComposition) -> CompositionSnapshot {
         tempo,
         lut_effects,
         transitions,
+        opacities,
     }
 }
 
@@ -442,6 +450,8 @@ struct RawVideo {
     sourceparams: Option<std::collections::HashMap<String, RawSourceParam>>,
     #[serde(default)]
     effects: Vec<serde_json::Value>,
+    #[serde(default)]
+    opacity: Option<Param<f64>>,
 }
 
 #[derive(Deserialize)]

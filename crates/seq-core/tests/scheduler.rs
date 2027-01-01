@@ -713,6 +713,7 @@ fn run_spec_from_sequence_and_resolution() {
         sections: Vec::new(),
         lanes: vec![
             Lane {
+                opacity: Vec::new(),
                 layer: "BG".into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::Clear,
@@ -739,6 +740,7 @@ fn run_spec_from_sequence_and_resolution() {
                 ],
             },
             Lane {
+                opacity: Vec::new(),
                 layer: "Nope".into(),
                 mode: seq_core::model::LaneMode::Clip,
                 end: LaneEnd::Hold,
@@ -2448,4 +2450,35 @@ mod patterns {
         assert_eq!(s.position(P), Some((0, 96)));
         assert!(s.update_run(spec(Q, vec![lane(1, &[1])])).is_empty());
     }
+}
+
+#[test]
+fn lane_status_tells_how_far_into_its_step_a_lane_is() {
+    // Opacity curve (SPEC §20): the engine needs the place in the block.
+    let mut s = Scheduler::new();
+    let sp = spec(
+        1,
+        Repeat::Infinite,
+        AfterLastPass::Clear,
+        vec![lane(100, LaneEnd::LoopToEnd, &[(1, Clip(1)), (2, Clip(2))])],
+    );
+    s.start(sp, Origin::Ui, Start::Immediate).unwrap();
+    assert_eq!(s.status()[0].lanes[0].step_pos, Some((0, E)));
+    for _ in 0..5 {
+        s.on_tick();
+    }
+    assert_eq!(s.status()[0].lanes[0].step_pos, Some((5, E)));
+    for _ in 5..E + 3 {
+        s.on_tick();
+    }
+    let l = &s.status()[0].lanes[0];
+    assert_eq!((l.step, l.step_pos), (Some(1), Some((3, 2 * E))));
+    for _ in E + 3..3 * E {
+        s.on_tick();
+    }
+    assert_eq!(
+        s.status()[0].lanes[0].step_pos,
+        Some((0, E)),
+        "the loop starts again"
+    );
 }

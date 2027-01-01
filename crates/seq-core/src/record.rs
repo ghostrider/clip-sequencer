@@ -96,6 +96,7 @@ pub fn apply_take(seq: &Sequence, take: &Take, can_add: impl Fn(&str) -> bool) -
             Some(i) => i,
             None if can_add(&layer) => {
                 out.sequence.lanes.push(Lane {
+                    opacity: Vec::new(),
                     layer: layer.clone(),
                     mode: LaneMode::Clip,
                     end: LaneEnd::LoopToEnd,
@@ -333,6 +334,7 @@ mod tests {
 
     fn lane(layer: &str, end: LaneEnd, steps: Vec<Step>) -> Lane {
         Lane {
+            opacity: Vec::new(),
             layer: layer.into(),
             mode: LaneMode::Clip,
             end,
