@@ -515,7 +515,7 @@ impl Engine {
         hit: Hit,
         transition: Option<Transition>,
     ) {
-        if layer_name == self.cfg.seq_layer {
+        if self.cfg.is_placeholder_layer(layer_name) {
             return;
         }
         let Some((_, pass_ticks)) = self.rec.pos else {
@@ -690,7 +690,7 @@ impl Engine {
         spec.yielded_layers = self.rec.held.keys().copied().collect();
         spec.seed = seq.as_u128() as u64 ^ u64::from(self.rec.pass);
         for (lane, run_lane) in sequence.lanes.iter().zip(spec.lanes.iter_mut()) {
-            if lane.layer == self.cfg.seq_layer {
+            if self.cfg.is_placeholder_layer(&lane.layer) {
                 run_lane.layer_id = None;
             }
         }

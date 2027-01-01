@@ -6,6 +6,7 @@
 
 mod fades;
 mod opacity;
+mod pat_clips;
 pub mod patterns;
 mod record;
 pub mod view;
@@ -108,6 +109,10 @@ pub enum EngineCommand {
     SyncSeqLayer {
         remove_orphans: bool,
     },
+    /// The same for patterns: a `¶` clip per pattern on the PAT layer (SPEC §20.1).
+    SyncPatLayer {
+        remove_orphans: bool,
+    },
     /// Recording quantize (sixteenths) and latency offset (ms), SPEC §7.9 (Preferences → Recording).
     SetRecordOptions {
         quantize: u32,
@@ -173,6 +178,9 @@ const SLOT_LOOKAHEAD: Duration = Duration::from_millis(150);
 pub struct EngineConfig {
     pub seq_layer: String,
     pub seq_prefix: String,
+    /// Layer of the `¶` clips that start patterns (SPEC §20.1).
+    pub pat_layer: String,
+    pub pat_prefix: String,
     pub confirm_timeout: Duration,
     pub override_window: Duration,
     pub switch_timeout: Duration,
@@ -183,10 +191,19 @@ impl Default for EngineConfig {
         Self {
             seq_layer: "SEQ".into(),
             seq_prefix: "§ ".into(),
+            pat_layer: "PAT".into(),
+            pat_prefix: "¶ ".into(),
             confirm_timeout: Duration::from_millis(250),
             override_window: Duration::from_millis(100),
             switch_timeout: Duration::from_secs(2),
         }
+    }
+}
+
+impl EngineConfig {
+    /// The SEQ or the PAT layer: placeholder clips only, no lane plays there, clicks there are not recorded.
+    pub fn is_placeholder_layer(&self, name: &str) -> bool {
+        name == self.seq_layer || name == self.pat_layer
     }
 }
 
@@ -245,6 +262,11 @@ pub struct Engine {
     seq_sync: Option<mpsc::UnboundedSender<crate::seq_sync::SyncRequest>>,
     /// A sync is running: further requests are refused until it reports.
     seq_sync_busy: bool,
+    /// Layer of the sync that runs (SEQ or PAT), for its result line.
+    sync_layer: String,
+    /// The `¶` clip that started the pattern that plays (SPEC §20.1), and when its disconnect stops it.
+    pat_clip: Option<u64>,
+    pat_stop_due: Option<Instant>,
     /// When the last composition push was applied: slot reads sent before it are stale.
     composition_at: Instant,
     index: Option<CompositionIndex>,
@@ -375,6 +397,9 @@ impl Engine {
             slot_reads: None,
             seq_sync: None,
             seq_sync_busy: false,
+            sync_layer: String::new(),
+            pat_clip: None,
+            pat_stop_due: None,
             composition_at: Instant::now(),
             index: None,
             states: HashMap::new(),
@@ -527,7 +552,7 @@ impl Engine {
     }
 
     /// Sends the live deck's sequence names to the sync worker (SPEC §7.6).
-    fn sync_seq_layer(&mut self, remove_orphans: bool) {
+    fn sync_seq_layer(&mut self, remove_orphans: bool, patterns: bool) {
         if self.seq_sync_busy {
             self.notice("Sync is already running");
             return;
@@ -544,12 +569,25 @@ impl Engine {
             self.notice("Sync: wait until the deck switch is done");
             return;
         }
-        let sequences = self.live_sequence_names(&deck);
+        let (sequences, layer, prefix) = if patterns {
+            (
+                self.pattern_names(),
+                self.cfg.pat_layer.clone(),
+                self.cfg.pat_prefix.clone(),
+            )
+        } else {
+            (
+                self.live_sequence_names(&deck),
+                self.cfg.seq_layer.clone(),
+                self.cfg.seq_prefix.clone(),
+            )
+        };
+        self.sync_layer = layer.clone();
         let req = crate::seq_sync::SyncRequest {
             deck,
             sequences,
-            layer: self.cfg.seq_layer.clone(),
-            prefix: self.cfg.seq_prefix.clone(),
+            layer,
+            prefix,
             remove_orphans,
         };
         if tx.send(req).is_ok() {
@@ -794,23 +832,31 @@ impl Engine {
     /// sequence name (SPEC §12). A clip that is not a `§` clip gets an empty name.
     fn sync_plugin_params(&mut self) {
         let Some(index) = &self.index else { return };
-        let LayerLookup::Found(seq_layer) = index.layer_by_name(&self.cfg.seq_layer) else {
-            return;
-        };
-        let sends: Vec<(u64, String)> = index
-            .filled_clips()
-            .filter(|c| c.layer == seq_layer.index)
-            .filter_map(|c| {
-                let p = c.sequence_param.as_ref()?;
-                let want = c
-                    .name
-                    .strip_prefix(&self.cfg.seq_prefix)
-                    .map(|n| n.trim().to_owned())
-                    .unwrap_or_default();
-                (p.value != want && self.plugin_sent.get(&p.id) != Some(&want))
-                    .then_some((p.id, want))
-            })
-            .collect();
+        // The same plugin on the PAT layer shows the pattern's name (SPEC §20.1).
+        let mut sends: Vec<(u64, String)> = Vec::new();
+        for (layer, prefix) in [
+            (&self.cfg.seq_layer, &self.cfg.seq_prefix),
+            (&self.cfg.pat_layer, &self.cfg.pat_prefix),
+        ] {
+            let LayerLookup::Found(l) = index.layer_by_name(layer) else {
+                continue;
+            };
+            sends.extend(
+                index
+                    .filled_clips()
+                    .filter(|c| c.layer == l.index)
+                    .filter_map(|c| {
+                        let p = c.sequence_param.as_ref()?;
+                        let want = c
+                            .name
+                            .strip_prefix(prefix.as_str())
+                            .map(|n| n.trim().to_owned())
+                            .unwrap_or_default();
+                        (p.value != want && self.plugin_sent.get(&p.id) != Some(&want))
+                            .then_some((p.id, want))
+                    }),
+            );
+        }
         for (id, value) in sends {
             log::info!("plugin parameter {id}: Sequence = {value:?}");
             let msg = serde_json::json!({
@@ -1107,6 +1153,11 @@ impl Engine {
         // A cut sends the old clip's `Disconnected` just before this: no clear (SPEC §7.9).
         self.record_connected(layer.id);
 
+        // ¶ placeholder on the PAT layer: play that pattern (SPEC §20.1).
+        if layer.name == self.cfg.pat_layer {
+            self.pat_clip_connected(clip_id, &clip.name);
+            return;
+        }
         // § placeholder on the SEQ layer: start that sequence of the live deck.
         if layer.name == self.cfg.seq_layer {
             match clip.name.strip_prefix(&self.cfg.seq_prefix) {
@@ -1186,6 +1237,7 @@ impl Engine {
     }
 
     fn on_clip_disconnected(&mut self, clip_id: u64) {
+        self.pat_clip_disconnected(clip_id);
         let origin = Origin::SeqClip { clip_id };
         let runs: Vec<Uuid> = self
             .scheduler
@@ -1340,7 +1392,12 @@ impl Engine {
                 });
                 self.clock_port = port;
             }
-            EngineCommand::SyncSeqLayer { remove_orphans } => self.sync_seq_layer(remove_orphans),
+            EngineCommand::SyncSeqLayer { remove_orphans } => {
+                self.sync_seq_layer(remove_orphans, false)
+            }
+            EngineCommand::SyncPatLayer { remove_orphans } => {
+                self.sync_seq_layer(remove_orphans, true)
+            }
             EngineCommand::ReloadComposition => {
                 self.notice("reloading the composition from Resolume");
                 let _ = self.ws_cmd.send(WsCommand::Reconnect);
@@ -1570,8 +1627,8 @@ impl Engine {
             .map_or(0, |d| d.as_nanos() as u64);
         spec.seed = nanos ^ seq.as_u128() as u64;
         for (lane, run_lane) in sequence.lanes.iter().zip(spec.lanes.iter_mut()) {
-            if lane.layer == self.cfg.seq_layer {
-                run_lane.layer_id = None; // lanes may not play on the SEQ layer
+            if self.cfg.is_placeholder_layer(&lane.layer) {
+                run_lane.layer_id = None; // lanes may not play on the SEQ or PAT layer
             }
         }
         Some((live, sequence, spec))
@@ -1899,8 +1956,8 @@ impl Engine {
                 self.seq_sync_busy = false;
                 self.runtime_dirty = true;
                 let text = match result {
-                    Ok(report) => report.summary(&self.cfg.seq_layer),
-                    Err(e) => format!("Sync {} layer failed: {e}", self.cfg.seq_layer),
+                    Ok(report) => report.summary(&self.sync_layer),
+                    Err(e) => format!("Sync {} layer failed: {e}", self.sync_layer),
                 };
                 self.notice(text);
             }
@@ -2001,6 +2058,7 @@ impl Engine {
 
     pub fn on_timer(&mut self, now: Instant) {
         self.retime_transitions(now);
+        self.pat_timer(now);
         self.record_settle(now);
         // Subscriptions sent while Resolume loads a composition can be refused ("Invalid parameter
         // path", without saying which) or go unanswered: ask again for the ones still missing.
@@ -2237,7 +2295,7 @@ impl Engine {
                 live,
                 clips_source,
                 layers: deck_idx
-                    .map(|i| layer_views(i, &self.cfg.seq_layer))
+                    .map(|i| layer_views(i, |n| self.cfg.is_placeholder_layer(n)))
                     .unwrap_or_default(),
                 columns: deck_idx.map_or(0, |i| i.columns.len()),
                 sequences,

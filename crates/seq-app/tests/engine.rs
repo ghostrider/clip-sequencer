@@ -962,7 +962,10 @@ async fn format_v4_edits_are_saved_and_undoable() {
     h.runtime(|r| r.saved > 0).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let text = std::fs::read_to_string(h.dir.path().join("dev.seq.json")).unwrap();
-    assert_eq!(seq_core::file_version(&text), Some(u64::from(seq_core::FORMAT_VERSION)));
+    assert_eq!(
+        seq_core::file_version(&text),
+        Some(u64::from(seq_core::FORMAT_VERSION))
+    );
     assert_eq!(
         seq_core::from_json(&text)
             .unwrap()
@@ -3461,5 +3464,60 @@ async fn opacity_curve_drives_the_clip_and_puts_it_back() {
             "Twisted's opacity not put back: {back:?}"
         );
     }
+    h.app.shutdown().await;
+}
+
+/// SPEC §20.1: `¶` clips on the PAT layer start patterns from Resolume; a cut to another one takes over on the bar,
+/// clearing the layer stops the pattern.
+#[tokio::test]
+async fn pat_clips_start_take_over_and_stop_patterns() {
+    let h = harness().await;
+    h.mock.edit(|v| {
+        for c in [0, 1] {
+            let clip = &mut v["layers"][0]["clips"][c];
+            clip["name"]["value"] = format!("P{c}").into();
+            clip["connected"]["value"] = "Disconnected".into();
+            clip["video"] = json!({"fileinfo": null, "description": "Blank"});
+        }
+        v["layers"][2]["name"]["value"] = "PAT".into();
+        for (c, name) in [(0, "¶ One"), (1, "¶ Two")] {
+            let clip = &mut v["layers"][2]["clips"][c];
+            clip["name"]["value"] = name.into();
+            clip["connected"]["value"] = "Disconnected".into();
+            clip["video"] = json!({"fileinfo": null, "description": "Blank"});
+        }
+    });
+    make_pattern(&h, PAT, "One", "L1", &[(Some(1), 16)]);
+    make_pattern(&h, PAT2, "Two", "L1", &[(Some(2), 16)]);
+    let s = h
+        .structure(|s| s.patterns.patterns.len() == 2 && s.patterns.clips.len() == 2)
+        .await;
+    assert_eq!(s.patterns.layer, "PAT");
+    assert_eq!(s.patterns.clips, ["One", "Two"]);
+    let plan = s.patterns.sync.as_ref().unwrap();
+    assert!(
+        plan.add.is_empty(),
+        "both patterns have their clip: {plan:?}"
+    );
+
+    h.ticks(1); // phase 0
+    h.mock.manual_connect(3, 1); // "¶ One" in Resolume: nothing plays, so it starts at once
+    h.runtime(|r| r.running.len() == 1 && r.running[0].seq == PAT)
+        .await;
+    h.ticks(1);
+
+    h.mock.manual_connect(3, 2); // a cut to "¶ Two": One plays on to the bar
+    h.runtime(|r| r.pending.len() == 1 && r.pending[0].seq == PAT2)
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await; // past the grace of One's disconnect
+    let r = h.runtime(|r| r.running.len() == 1).await;
+    assert_eq!(r.running[0].seq, PAT, "One still plays");
+    h.ticks(95);
+    h.runtime(|r| r.running.len() == 1 && r.running[0].seq == PAT2)
+        .await;
+
+    h.mock.manual_clear(3);
+    h.runtime(|r| r.running.is_empty() && r.pending.is_empty())
+        .await;
     h.app.shutdown().await;
 }

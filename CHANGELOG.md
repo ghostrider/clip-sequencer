@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Start patterns from Resolume**: Sync PAT in the Patterns tab makes a PAT layer with a `¶ <name>` clip per
+  pattern; clicking one plays its pattern, another one takes over on the bar, clearing the layer stops it.
 - **Opacity curve** per lane, in Patterns and in the Sequencer: fades each block's clip (its own opacity, not the
   layer's), stretched to the block; drag points under the blocks. Sequence files become version 5 (older ones load
   unchanged; the old file is kept as a backup when it is first saved), `patterns.json` version 2.

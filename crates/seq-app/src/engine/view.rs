@@ -239,7 +239,8 @@ pub fn thumb_version(c: &seq_core::index::ClipInfo) -> String {
     format!("{}x{:08x}", c.thumbnail.last_update, h.finish() as u32)
 }
 
-pub fn layer_views(index: &CompositionIndex, seq_layer: &str) -> Vec<LayerView> {
+/// `placeholder`: the SEQ and PAT layers (shown as `is_seq_layer`: placeholders, no lanes).
+pub fn layer_views(index: &CompositionIndex, placeholder: impl Fn(&str) -> bool) -> Vec<LayerView> {
     index
         .layers
         .iter()
@@ -249,7 +250,7 @@ pub fn layer_views(index: &CompositionIndex, seq_layer: &str) -> Vec<LayerView> 
             index: l.index,
             name: l.name.clone(),
             ambiguous: index.layers.iter().filter(|o| o.name == l.name).count() > 1,
-            is_seq_layer: l.name == seq_layer,
+            is_seq_layer: placeholder(&l.name),
             clips: index
                 .filled_clips()
                 .filter(|c| c.layer == l.index)

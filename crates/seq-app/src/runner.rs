@@ -161,6 +161,8 @@ pub async fn run(
         engine: EngineConfig {
             seq_layer: config.seq_layer.clone(),
             seq_prefix: config.seq_prefix.clone(),
+            pat_layer: config.pat_layer.clone(),
+            pat_prefix: config.pat_prefix.clone(),
             ..EngineConfig::default()
         },
         clock: match (clock_source, &midi_port) {

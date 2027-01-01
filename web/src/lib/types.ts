@@ -195,6 +195,12 @@ export interface PatternsView {
   can_undo: boolean;
   can_redo: boolean;
   error: string | null;
+  /** SPEC §20.1: the PAT layer of `¶` clips, its prefix, its sync plan (null without a composition). */
+  layer: string;
+  prefix: string;
+  sync: SeqSyncPlan | null;
+  /** Names of the patterns that have a `¶` clip. */
+  clips: string[];
 }
 
 export interface PatternView {
@@ -441,6 +447,7 @@ export type Command =
   | { cmd: 'reload_composition' }
   | { cmd: 'save_now' }
   | { cmd: 'sync_seq_layer'; remove_orphans: boolean }
+  | { cmd: 'sync_pat_layer'; remove_orphans: boolean }
   | { cmd: 'push_thumbnail'; seq: Uuid }
   | { cmd: 'shell'; action: ShellAction }
   | { cmd: 'log_subscribe' }

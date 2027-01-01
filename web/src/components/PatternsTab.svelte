@@ -5,6 +5,7 @@
   import { uuid } from '../lib/secure';
   import type { PatternView, Uuid } from '../lib/types';
   import LaneGrid from './LaneGrid.svelte';
+  import SeqSyncDialog from './SeqSyncDialog.svelte';
 
   let shown = $derived(app.shownPattern);
   let deck = $derived(app.viewDeck);
@@ -14,6 +15,10 @@
   let active = $derived(app.patterns.some((p) => app.run(p.view.sequence.id) || app.pendingStart(p.view.sequence.id)));
   let error = $derived(app.structure?.patterns?.error ?? null);
   let free = $derived(shown ? app.freeLayer(shown.view.sequence.lanes.map((l) => l.layer)) : null);
+  // Starting from Resolume (SPEC §20.1): the PAT layer's ¶ clips.
+  let pv = $derived(app.structure?.patterns ?? null);
+  let syncOpen = $state(false);
+  let needsSync = $derived(!!pv?.sync && pv.sync.layer.state !== 'ambiguous' && !(pv.sync.layer.state === 'exists' && pv.sync.add.length === 0));
 
   let editingName = $state(false);
   let nameText = $state('');
@@ -132,6 +137,11 @@
       <h2>Pads</h2>
       {#if active && !run && !waiting}<button class="btn" onclick={() => app.pattern({ do: 'stop' })}>■ Stop pattern</button>{/if}
       <div class="spacer"></div>
+      {#if app.patterns.length}
+        <button class="btn ghost" class:attention={needsSync} disabled={!pv?.sync || !!app.runtime?.seq_sync_busy}
+          title={`Create the ${pv?.layer ?? 'PAT'} layer and a ${pv?.prefix ?? '¶ '}clip per pattern in Resolume: such a clip plays its pattern from the next bar`}
+          onclick={() => (syncOpen = true)}>{app.runtime?.seq_sync_busy ? 'Syncing…' : `Sync ${pv?.layer ?? 'PAT'}`}</button>
+      {/if}
       <button class="btn" onclick={add}>+ Pattern</button>
     </div>
     <div class="pads">
@@ -155,6 +165,7 @@
               aria-label={waits ? `Cancel ${s.name}` : `Play ${s.name}`}
               title={waits ? 'Click: cancel' : playing ? 'Playing' : 'Plays from the next bar, in place of the pattern that plays'}>▶</button>
             <span class="state">{playing ? 'playing' : waits ? startsIn(waits.wait_ticks) : ''}</span>
+            {#if pv?.clips.includes(s.name)}<span class="pat-clip mono" title={`Has its ${pv.prefix}clip on the ${pv.layer} layer in Resolume`}>{pv.prefix.trim()}</span>{/if}
             <button class="icon-btn" aria-label={`Duplicate ${s.name}`} title="Duplicate" onclick={() => duplicate(s.id)}>⧉</button>
             <button class="icon-btn" aria-label={`Delete ${s.name}`} title="Delete (Ctrl+Z brings it back)" onclick={() => app.pattern({ do: 'delete', id: s.id })}>×</button>
           </div>
@@ -163,6 +174,10 @@
     </div>
   {/if}
 </main>
+
+{#if syncOpen && deck}
+  <SeqSyncDialog {deck} patterns onclose={() => (syncOpen = false)} />
+{/if}
 
 <style>
   .patterns { flex: 999 1 560px; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; font-size: 14px; }
@@ -203,5 +218,7 @@
   .play:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .tools .icon-btn { width: 28px; height: 24px; min-width: 0; min-height: 0; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
   .tools .icon-btn:hover { background: var(--control); border-color: var(--line-strong); }
+  .pat-clip { font-size: 13px; color: var(--text-2); }
+  .btn.ghost.attention { background: var(--accent-bg); }
   .state { flex: 1; font-size: 13px; color: var(--accent-text); }
 </style>

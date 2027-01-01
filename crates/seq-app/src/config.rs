@@ -40,6 +40,12 @@ pub struct Config {
     /// Prefix that marks placeholder clip names.
     #[arg(long, default_value = "§ ")]
     pub seq_prefix: String,
+    /// Name of the Resolume layer holding the `¶` clips that start patterns (SPEC §20.1).
+    #[arg(long, default_value = "PAT")]
+    pub pat_layer: String,
+    /// Prefix that marks pattern clip names.
+    #[arg(long, default_value = "¶ ")]
+    pub pat_prefix: String,
     /// Where `<Composition>.seq.json` files live. Default: `%APPDATA%\clip-sequencer` (moved there
     /// from the older `%APPDATA%\resolume-sequencer` on first start, see [`migrate_data_dir`]).
     #[arg(long)]
@@ -220,6 +226,7 @@ mod tests {
         assert_eq!((c.rest_port, c.osc_port, c.ui_port), (8080, 7000, 8090));
         assert_eq!(c.seq_layer, "SEQ");
         assert_eq!(c.seq_prefix, "§ ");
+        assert_eq!((c.pat_layer.as_str(), c.pat_prefix.as_str()), ("PAT", "¶ "));
     }
 
     #[test]

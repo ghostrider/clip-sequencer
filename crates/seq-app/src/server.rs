@@ -513,6 +513,11 @@ enum ClientMsg {
         #[serde(default)]
         remove_orphans: bool,
     },
+    /// "Sync PAT layer": a `¶` clip per pattern (SPEC §20.1).
+    SyncPatLayer {
+        #[serde(default)]
+        remove_orphans: bool,
+    },
     PushThumbnail {
         seq: Uuid,
     },
@@ -1725,6 +1730,9 @@ fn handle(ctx: &ServerCtx, text: &str) {
         ClientMsg::SaveNow => EngineCommand::SaveNow,
         ClientMsg::SyncSeqLayer { remove_orphans } => {
             EngineCommand::SyncSeqLayer { remove_orphans }
+        }
+        ClientMsg::SyncPatLayer { remove_orphans } => {
+            EngineCommand::SyncPatLayer { remove_orphans }
         }
         ClientMsg::PushThumbnail { seq } => {
             tokio::spawn(push_thumbnail(ctx.clone(), seq));

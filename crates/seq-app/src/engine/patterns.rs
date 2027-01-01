@@ -82,6 +82,13 @@ pub struct PatternsView {
     pub can_redo: bool,
     /// Problem with the pattern file: nothing is saved then.
     pub error: Option<String>,
+    /// The PAT layer of `¶` clips that start patterns from Resolume (SPEC §20.1), its prefix, and what its sync
+    /// would do (`None` without a composition).
+    pub layer: String,
+    pub prefix: String,
+    pub sync: Option<seq_core::seq_sync::SeqSyncPlan>,
+    /// Names of patterns with a `¶` clip.
+    pub clips: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -242,8 +249,13 @@ impl Engine {
                 .ok_or_else(|| "unknown pattern".to_owned())
         };
         match cmd {
-            PatternCommand::Start { id } => return self.start_pattern(id),
+            // From the app: a `¶` clip that plays is cleared (SPEC §20.1).
+            PatternCommand::Start { id } => {
+                self.release_pat_clip();
+                return self.start_pattern(id);
+            }
             PatternCommand::Stop => {
+                self.release_pat_clip();
                 self.stop_patterns();
                 return Ok(());
             }
@@ -345,13 +357,52 @@ impl Engine {
             .layers
             .iter()
             .filter(|l| {
-                l.name != self.cfg.seq_layer
+                !self.cfg.is_placeholder_layer(&l.name)
                     && !l.name.contains('#')
                     && index.layers.iter().filter(|o| o.name == l.name).count() == 1
             })
             .collect();
         layers.sort_by_key(|l| std::cmp::Reverse(l.index));
         layers.into_iter().map(|l| l.name.clone()).collect()
+    }
+
+    pub(super) fn pattern_by_name(&self, name: &str) -> Option<Uuid> {
+        self.patterns
+            .file
+            .patterns
+            .iter()
+            .find(|p| p.sequence.name == name)
+            .map(|p| p.sequence.id)
+    }
+
+    /// Names after the prefix of the `¶` clips on the PAT layer.
+    fn pat_clip_names(&self) -> Vec<String> {
+        let Some(index) = &self.index else {
+            return Vec::new();
+        };
+        let seq_core::index::LayerLookup::Found(layer) = index.layer_by_name(&self.cfg.pat_layer)
+        else {
+            return Vec::new();
+        };
+        index
+            .filled_clips()
+            .filter(|c| c.layer == layer.index)
+            .filter_map(|c| {
+                c.name
+                    .strip_prefix(&self.cfg.pat_prefix)
+                    .map(|n| n.trim().to_owned())
+            })
+            .collect()
+    }
+
+    /// Pattern names in list order (the PAT layer's sync, SPEC §20.1).
+    pub(super) fn pattern_names(&self) -> Vec<String> {
+        self.patterns
+            .file
+            .patterns
+            .iter()
+            .map(|p| p.sequence.name.clone())
+            .collect()
     }
 
     /// Up to three layers for the starter set, bottom one first.
@@ -412,7 +463,7 @@ impl Engine {
             .find(|id| self.patterns.file.find(*id).is_some())
     }
 
-    fn stop_patterns(&mut self) {
+    pub(super) fn stop_patterns(&mut self) {
         for id in self.active_patterns() {
             let acts = self.scheduler.stop(id, StopMode::AfterLastPass);
             self.execute(acts);
@@ -429,14 +480,14 @@ impl Engine {
         // The same picks as long as it is the same pattern: an edit doesn't reshuffle `random` choices.
         spec.seed = id.as_u128() as u64;
         for (lane, run_lane) in seq.lanes.iter().zip(spec.lanes.iter_mut()) {
-            if lane.layer == self.cfg.seq_layer {
-                run_lane.layer_id = None; // lanes may not play on the SEQ layer
+            if self.cfg.is_placeholder_layer(&lane.layer) {
+                run_lane.layer_id = None; // lanes may not play on the SEQ or PAT layer
             }
         }
         Ok((live, seq, spec))
     }
 
-    fn start_pattern(&mut self, id: Uuid) -> Result<(), String> {
+    pub(super) fn start_pattern(&mut self, id: Uuid) -> Result<(), String> {
         let waiting: Vec<Uuid> = self
             .scheduler
             .pending()
@@ -617,6 +668,18 @@ impl Engine {
             can_undo: !self.patterns.undo.is_empty(),
             can_redo: !self.patterns.redo.is_empty(),
             error: self.patterns.error.clone(),
+            layer: self.cfg.pat_layer.clone(),
+            prefix: self.cfg.pat_prefix.clone(),
+            sync: self.index.as_ref().map(|i| {
+                seq_core::seq_sync::plan(
+                    i,
+                    &self.cfg.pat_layer,
+                    &self.cfg.pat_prefix,
+                    &self.pattern_names(),
+                    |id| self.states.get(&id).is_some_and(|s| s.is_connected()),
+                )
+            }),
+            clips: self.pat_clip_names(),
         }
     }
 }

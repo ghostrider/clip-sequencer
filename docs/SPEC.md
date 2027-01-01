@@ -1509,4 +1509,23 @@ drag a point (the first and last only up and down), double-click the strip adds 
 removes it. A running pattern follows a changed curve at once; a running sequence keeps the one it started with
 (§7.1).
 
+### 20.1 Starting patterns from Resolume (M44, decided 2027-01-01)
+
+Like the `§` clips of sequences (§7.1), on a layer of their own so that a sequence and a pattern can both be
+started from Resolume: the **PAT layer** (`--pat-layer`, default `PAT`) holds placeholder clips named
+`¶ <pattern name>` (`--pat-prefix`, default `¶ `). No lane plays on it and clicks there are not recorded.
+- A `¶` clip connected: its pattern plays, as its ▶ in the app (at once if nothing plays, otherwise from the next
+  bar, in place of the one that plays). A `¶` clip that names no pattern gives a notice.
+- A cut to another `¶` clip: that pattern takes over on the bar. Resolume sends the old clip's `Disconnected` just
+  before the new one's `Connected`, so a disconnect waits 150 ms for another `¶` clip before it stops.
+- The `¶` clip that started the pattern is disconnected (layer cleared, or another clip on the PAT layer): the
+  pattern stops, as Stop.
+- The app starts or stops a pattern itself: the PAT layer is cleared, so the `¶` clip can start its pattern again.
+- **Sync PAT** in the Patterns tab: the §7.6 sync for patterns (creates the layer with opacity 0, a `¶` clip per
+  pattern in list order, optionally removes `¶` clips without a pattern). The clips hold the "1000A Sequence"
+  plugin (§12), whose `Sequence` parameter the app sets to the pattern's name; `view.txt` looks up a name among the
+  sequences first, then among the patterns (shown with the live deck). A pad with a `¶` clip shows `¶`.
+- `structure.patterns` gains `layer`, `prefix`, `sync` (the plan of §7.6) and `clips` (pattern names with a `¶`
+  clip); command `sync_pat_layer { remove_orphans }`.
+
 **Not yet:** half / double speed, shuffle, clips from the Video Library into a bank, MIDI pads.

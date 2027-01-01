@@ -587,6 +587,14 @@ Decks tab first.
 - [ ] Live with Resolume: a curve on a pattern and on a sequence, fade out with a transition, the clip's opacity
       after stop.
 
+## M44 — Start patterns from Resolume (requested by Uli 2027-01-01, SPEC §20.1)
+- [x] Engine: `¶` clips on the PAT layer start, take over and stop patterns; cut grace; PAT layer cleared when the
+      app starts or stops a pattern; no lanes and no recording on it; `--pat-layer`, `--pat-prefix`.
+- [x] Sync PAT (the §7.6 sync for patterns), plugin `Sequence` names on the PAT layer, `view.txt` finds patterns.
+- [x] Patterns tab: Sync PAT button and dialog, `¶` on pads that have a clip; mock test.
+- [ ] Live with Resolume: Sync PAT, start by clip, cut to another `¶` clip on the bar, clear to stop, the plugin
+      showing a pattern.
+
 ## M41 — Pro DJ Link direct: Pioneer without the Bridge (requested by Uli 2026-12-30, SPEC §18, notes `docs/prodjlink-notes.md`)
 - [x] `deck-link::prolink::packets`: CDJ status, precise position, beat, on-air, mixer status; unit tests.
 - [x] `deck-link::prolink::direct`: source `prolink`, announced all the time, status on UDP 50002, positions and

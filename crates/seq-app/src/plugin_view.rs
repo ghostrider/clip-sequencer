@@ -43,6 +43,15 @@ pub fn view_text(s: &StructureState, r: &RuntimeState, name: &str, rev: Option<&
                 .iter()
                 .find(|v| v.sequence.name == name)
                 .map(|v| (d, v))
+        })
+        // A `¶` clip on the PAT layer names a pattern (SPEC §20.1); patterns play in the live deck.
+        .or_else(|| {
+            let deck = s.decks.iter().find(|d| d.live)?;
+            s.patterns
+                .patterns
+                .iter()
+                .find(|p| p.view.sequence.name == name)
+                .map(|p| (deck, &p.view))
         });
     let Some((deck, view)) = found else {
         out.push_str("status not_found\nend\n");

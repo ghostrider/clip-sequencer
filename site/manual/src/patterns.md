@@ -18,6 +18,19 @@ A is the first of the four. Put clips that go together next to each other, and y
 - Change the bank while it plays: each layer goes on with the new clips from its next block.
 - **M** and **S** mute or solo a layer. Layers that aren't in the pattern are left alone.
 
+## Starting patterns from Resolume
+
+**Sync PAT** (top of the Patterns tab) creates a layer named **PAT** in Resolume with a clip `¶ <pattern name>` for
+every pattern, the same way **Sync SEQ** does for sequences. The clips show the pattern with the "1000A Sequence"
+plugin if it is installed. A pad whose pattern has such a clip shows ¶.
+
+- Click a `¶` clip in Resolume: its pattern plays, like its ▶ in the app (from the next bar if another one plays).
+- Click another `¶` clip: that pattern takes over on the next bar.
+- Clear the PAT layer: the pattern stops.
+
+PAT is a layer of its own, so a sequence on SEQ and a pattern on PAT can both be started from Resolume. The layer's
+name and the ¶ are set with `--pat-layer` and `--pat-prefix`.
+
 ## Layers
 
 Patterns find their layers by **name**. Give your layers the same names in every composition, and your patterns work in
