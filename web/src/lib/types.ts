@@ -422,6 +422,8 @@ export type Command =
   | { cmd: 'decks_connect' }
   | { cmd: 'decks_disconnect' }
   | { cmd: 'set_prolink_player'; player: number }
+  | { cmd: 'set_prolink_layout'; layout: string }
+  | { cmd: 'set_prolink_bridge'; bridge: boolean }
   | { cmd: 'set_clock_deck'; deck: number | null }
   | { cmd: 'set_clock_shift'; source: ClockSource; ms: number }
   | { cmd: 'set_clock_outputs'; outputs: ClockOutputs }
@@ -520,6 +522,10 @@ export interface DecksView {
   active: boolean;
   /** Pioneer: the player number the app announces as on Pro DJ Link (1..15). */
   prolinkPlayer: number;
+  /** Diagnostics: our keep-alive's bytes 0x21/0x35 (see LAYOUTS in DecksTab); not saved. */
+  prolinkLayout?: string;
+  /** Pioneer (Pro DJ Link): announcing as the PRO DJ LINK Bridge (default; the mixer then sends its faders). */
+  prolinkBridge?: boolean;
   status: { connected: boolean; device?: string; message: string };
   decks: DeckState[];
   /** Which library entry each deck plays (keyed by deck number). */

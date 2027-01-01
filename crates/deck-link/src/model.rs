@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -99,7 +99,7 @@ impl Mixer {
 }
 
 /// A waveform of the whole track: `points` columns, `bands.len()` values per column (0..255, interleaved).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waveform {
     pub bands: Vec<String>,
@@ -112,14 +112,14 @@ pub struct Waveform {
 }
 
 /// One beat grid marker; the tempo is constant between neighbours.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub seconds: f64,
     /// Beat number as the device counts it (multiples of 4 are taken as downbeats).
     pub beat: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Grid {
     pub markers: Vec<Marker>,
 }
@@ -143,7 +143,7 @@ impl Grid {
 }
 
 /// Analysis of a track, as far as the device offers it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackInfo {
     pub key: String,

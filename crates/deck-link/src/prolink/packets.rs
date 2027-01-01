@@ -1,6 +1,6 @@
 //! The Pro DJ Link packets the direct source reads (layouts from Deep Symmetry's DJ Link analysis and Beat Link,
 //! `docs/prodjlink-notes.md`). Numbers are big-endian. Common header: `Qspt1WmJOL`, type at 0x0a, device name at
-//! 0x0b (20 bytes), device number at 0x21.
+//! 0x0b (20 bytes), device number at 0x21 (in a CDJ status at 0x24 too, the one to trust: see [`cdj_status`]).
 
 use super::MAGIC;
 
@@ -13,6 +13,7 @@ const PRECISE_POSITION: u8 = 0x0b;
 const ON_AIR: u8 = 0x03;
 const BEAT: u8 = 0x28;
 const MIXER_STATUS: u8 = 0x29;
+const MIXER_STATE: u8 = 0x39;
 
 /// Pitch as the players send it: 0x100000 is normal speed.
 const PITCH_ONE: f64 = 1_048_576.0;
@@ -70,7 +71,9 @@ pub fn cdj_status(b: &[u8]) -> Option<CdjStatus> {
     let bpm = be(b, 0x92, 2);
     let beat = be(b, 0xa0, 4);
     Some(CdjStatus {
-        device: b[0x21],
+        // 0x24: in the 292-byte status the players send the Bridge, 0x21 holds other values (cb, ee, 89, f5 at
+        // the venue, 2026-12-31); in the 1152-byte one to a player both are the player's number.
+        device: b[0x24],
         source: b[0x28],
         slot: b[0x29],
         track_type: b[0x2a],
@@ -153,6 +156,32 @@ pub fn on_air(b: &[u8]) -> Option<Vec<(u8, bool)>> {
     Some(v)
 }
 
+/// A DJM's channel faders, from its mixer state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MixerState {
+    /// Channels 1..6, 0..255.
+    pub faders: [u8; 6],
+    pub master: u8,
+}
+
+/// A DJM's full mixer state (type 0x39; 248 bytes on a DJM-V10), sent about 4 times a second, and as the faders
+/// move, only to the PRO DJ LINK Bridge (`super::bridge`), on port 50002. Six channel blocks of 0x18 bytes from
+/// 0x24 (trim at +1, fader at +11), crossfader at 0xb4, master at 0xb7 (layout per SuperTimecodeConverter; the
+/// fader and master bytes checked against our capture of a DJM-V10, 2026-12-31).
+pub fn mixer_state(b: &[u8]) -> Option<MixerState> {
+    if kind(b)? != MIXER_STATE || b.len() < 0xb8 {
+        return None;
+    }
+    let mut faders = [0u8; 6];
+    for (i, f) in faders.iter_mut().enumerate() {
+        *f = b[0x24 + 0x18 * i + 11];
+    }
+    Some(MixerState {
+        faders,
+        master: b[0xb7],
+    })
+}
+
 /// A mixer's status (type 0x29 on port 50002): whether it is the tempo master.
 pub fn mixer_master(b: &[u8]) -> Option<(u8, bool)> {
     if kind(b)? != MIXER_STATUS || b.len() < 0x38 {
@@ -195,6 +224,25 @@ pub(crate) mod tests {
         put(&mut b, 0x92, 12200, 2);
         put(&mut b, 0xa0, 33, 4);
         b
+    }
+
+    #[test]
+    fn the_device_number_of_the_status_to_the_bridge() {
+        let mut b = status(3, 3, 66, false);
+        b[0x21] = 0xcb;
+        assert_eq!(cdj_status(&b).unwrap().device, 3);
+    }
+
+    #[test]
+    fn a_djms_faders() {
+        let mut b = packet(MIXER_STATE, 0x21, 248);
+        for (i, v) in [0u8, 12, 255, 1, 0, 61].iter().enumerate() {
+            b[0x24 + 0x18 * i + 11] = *v;
+        }
+        b[0xb7] = 53;
+        let m = mixer_state(&b).unwrap();
+        assert_eq!((m.faders, m.master), ([0, 12, 255, 1, 0, 61], 53));
+        assert_eq!(mixer_state(&b[..0xb0]), None);
     }
 
     #[test]

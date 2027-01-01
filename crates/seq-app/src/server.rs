@@ -664,6 +664,15 @@ enum ClientMsg {
     SetProlinkPlayer {
         player: u8,
     },
+    /// Decks, Pioneer (diagnostics): bytes 0x21/0x35 of our keep-alive, by name (`deck_link::prolink::LAYOUTS`).
+    /// Not saved: back to the default at the next start.
+    SetProlinkLayout {
+        layout: String,
+    },
+    /// Decks, Pioneer: announce as the PRO DJ LINK Bridge (true) or as player N (false), saved in the settings.
+    SetProlinkBridge {
+        bridge: bool,
+    },
     /// Track library (SPEC §17): import the stem tagger's folder (runs in the background; a notice says how it went).
     LibraryImport {
         folder: String,
@@ -985,6 +994,18 @@ async fn session(mut socket: WebSocket, ctx: ServerCtx) {
                         set_prolink_player(&ctx, player).await;
                         continue;
                     }
+                    Ok(ClientMsg::SetProlinkBridge { bridge }) => {
+                        set_prolink_bridge(&ctx, bridge).await;
+                        continue;
+                    }
+                    Ok(ClientMsg::SetProlinkLayout { layout }) => {
+                        if !deck_link::prolink::set_layout(&layout) {
+                            let _ = ctx.commands.send(EngineCommand::Notice(format!(
+                                "Decks: unknown keep-alive layout {layout}"
+                            )));
+                        }
+                        continue;
+                    }
                     Ok(ClientMsg::LogUnsubscribe) => {
                         logs = None;
                         batch.clear();
@@ -1146,6 +1167,8 @@ fn decks_msg(
             "source": *chosen.borrow_and_update(),
             "active": *source.borrow_and_update() != deck_link::SourceKind::Off,
             "prolinkPlayer": deck_link::prolink::player(),
+            "prolinkLayout": deck_link::prolink::layout(),
+            "prolinkBridge": deck_link::prolink::as_bridge(),
             "status": *status.borrow_and_update(),
             "decks": decks,
             "matches": matches,
@@ -1296,6 +1319,31 @@ async fn set_prolink_player(ctx: &ServerCtx, player: u8) {
     if !matches!(saved, Ok(Ok(_))) {
         let _ = ctx.commands.send(EngineCommand::Notice(
             "Decks: could not save the player number in the settings".into(),
+        ));
+    }
+}
+
+async fn set_prolink_bridge(ctx: &ServerCtx, bridge: bool) {
+    deck_link::prolink::set_as_bridge(bridge);
+    log::info!(
+        "Decks: Pro DJ Link announces as {}",
+        if bridge {
+            "the PRO DJ LINK Bridge".to_owned()
+        } else {
+            format!("player {}", deck_link::prolink::player())
+        }
+    );
+    let dir = ctx.data_dir.clone();
+    let saved = tokio::task::spawn_blocking(move || {
+        crate::settings::Settings::update(&dir, |s| -> Result<(), std::io::Error> {
+            s.prolink_as_player = !bridge;
+            Ok(())
+        })
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(_))) {
+        let _ = ctx.commands.send(EngineCommand::Notice(
+            "Decks: could not save the Pro DJ Link identity in the settings".into(),
         ));
     }
 }
@@ -1703,7 +1751,9 @@ fn handle(ctx: &ServerCtx, text: &str) {
         | ClientMsg::SetDeckSource { .. }
         | ClientMsg::DecksConnect
         | ClientMsg::DecksDisconnect
-        | ClientMsg::SetProlinkPlayer { .. } => return, // per session, above
+        | ClientMsg::SetProlinkPlayer { .. }
+        | ClientMsg::SetProlinkLayout { .. }
+        | ClientMsg::SetProlinkBridge { .. } => return, // per session, above
         ClientMsg::SetMidiPort { port } => {
             let commands = ctx.commands.clone();
             match ctx.clock.clone() {

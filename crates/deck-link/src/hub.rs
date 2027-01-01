@@ -51,6 +51,8 @@ pub struct DeckHub {
     prefetch: mpsc::UnboundedSender<String>,
     running: Mutex<Running>,
     cache_dir: PathBuf,
+    /// Analyses kept on disk (see [`DeckHub::keep_tracks_in`]).
+    store: std::sync::OnceLock<Arc<crate::store::Store>>,
 }
 
 impl DeckHub {
@@ -73,6 +75,7 @@ impl DeckHub {
                 cache: HashMap::new(),
             }),
             cache_dir,
+            store: std::sync::OnceLock::new(),
         });
         // New tracks on a deck are fetched ahead, so the waveform is there when a UI asks.
         let weak: Weak<DeckHub> = Arc::downgrade(&hub);
@@ -181,11 +184,23 @@ impl DeckHub {
         self.set_source(SourceKind::Off);
     }
 
-    /// The device's analysis of a track (may take a few seconds: downloads), or None.
+    /// Keeps complete track analyses in `dir` and uses them for tracks seen before (found by artist, title and
+    /// length), before asking the device. Set once, at start.
+    pub fn keep_tracks_in(&self, dir: PathBuf) {
+        let _ = self.store.set(Arc::new(crate::store::Store::new(dir)));
+    }
+
+    /// The device's analysis of a track (may take a few seconds: downloads), or None. With a store
+    /// ([`DeckHub::keep_tracks_in`]), a track seen before comes from there, and new complete ones go there.
     pub async fn track(&self, key: &str) -> Option<Arc<TrackInfo>> {
-        let (cell, requests) = {
+        let (cell, requests, family) = {
             let mut r = self.running.lock().unwrap();
             let requests = r.requests.clone()?;
+            let family = match r.kind {
+                SourceKind::Stagelinq => Some(crate::store::Family::Engine),
+                SourceKind::Tcnet | SourceKind::Prolink => Some(crate::store::Family::Rekordbox),
+                SourceKind::Off => None,
+            };
             let stale = |(at, c): &(Instant, Cell)| {
                 at.elapsed() > RETRY
                     && c.get()
@@ -203,9 +218,27 @@ impl DeckHub {
                 .or_insert_with(|| (Instant::now(), Arc::new(OnceCell::new())))
                 .1
                 .clone();
-            (cell, requests)
+            (cell, requests, family)
         };
+        let store = self.store.get().cloned().zip(family);
         cell.get_or_init(|| async {
+            // The deck playing it says what it is (the title may come a moment after the key).
+            let names = self
+                .decks
+                .borrow()
+                .values()
+                .find(|d| d.track_key.as_deref() == Some(key))
+                .map(|d| (d.artist.clone(), d.title.clone(), d.length_s));
+            if let (Some((store, family)), Some((artist, title, length_s))) = (&store, &names) {
+                let (s, f, k) = (store.clone(), *family, key.to_owned());
+                let (a, t, l) = (artist.clone(), title.clone(), *length_s);
+                if let Ok(Some(found)) =
+                    tokio::task::spawn_blocking(move || s.find(f, &k, &a, &t, l)).await
+                {
+                    log::info!("decks: {} – {}: waveform from the library (seen before)", found.artist, found.title);
+                    return Some(Arc::new(found));
+                }
+            }
             let (reply, rx) = oneshot::channel();
             requests
                 .send(TrackRequest {
@@ -214,7 +247,45 @@ impl DeckHub {
                 })
                 .await
                 .ok()?;
-            rx.await.ok().flatten().map(Arc::new)
+            let got = rx.await.ok().flatten();
+            let Some((store, family)) = store else {
+                return got.map(Arc::new);
+            };
+            match got {
+                Some(t) if t.complete() => {
+                    let (s, kept) = (store.clone(), t.clone());
+                    tokio::task::spawn_blocking(move || match s.keep(family, &kept) {
+                        Ok(true) => log::info!("decks: {} – {}: waveform kept in the library", kept.artist, kept.title),
+                        Ok(false) => {}
+                        Err(e) => log::warn!("decks: could not keep the waveform of {}: {e}", kept.title),
+                    });
+                    Some(Arc::new(t))
+                }
+                // The device has nothing (complete) now: a copy from before, if there is one.
+                got => {
+                    let (artist, title, length_s) = got
+                        .as_ref()
+                        .map(|t| (t.artist.clone(), t.title.clone(), t.length_s))
+                        .or_else(|| {
+                            // Asked again now: the title may have come meanwhile.
+                            self.decks
+                                .borrow()
+                                .values()
+                                .find(|d| d.track_key.as_deref() == Some(key))
+                                .map(|d| (d.artist.clone(), d.title.clone(), d.length_s))
+                        })
+                        .unwrap_or_default();
+                    let k = key.to_owned();
+                    let found = tokio::task::spawn_blocking(move || store.find(family, &k, &artist, &title, length_s))
+                        .await
+                        .ok()
+                        .flatten();
+                    if let Some(f) = &found {
+                        log::info!("decks: {} – {}: the device sent no full analysis; waveform from the library", f.artist, f.title);
+                    }
+                    found.or(got).map(Arc::new)
+                }
+            }
         })
         .await
         .clone()
@@ -250,5 +321,101 @@ mod tests {
         hub.disconnect();
         assert!(hub.choose(SourceKind::Tcnet));
         assert_eq!(*hub.chosen().borrow(), SourceKind::Tcnet);
+    }
+
+    /// A fake device: answers every track request with `info` (None: it has nothing).
+    fn fake_device(hub: &DeckHub, info: Option<TrackInfo>) {
+        let (tx, mut rx) = mpsc::channel::<TrackRequest>(4);
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let mut i = info.clone();
+                if let Some(i) = i.as_mut() {
+                    i.key = r.key.clone();
+                }
+                let _ = r.reply.send(i);
+            }
+        });
+        let mut r = hub.running.lock().unwrap();
+        r.kind = SourceKind::Prolink;
+        r.requests = Some(tx);
+        r.cache.clear();
+    }
+
+    fn deck_playing(hub: &DeckHub, key: &str) {
+        let d = DeckState {
+            deck: 4,
+            loaded: true,
+            track_key: Some(key.into()),
+            title: "Coaster (Durante Remix)".into(),
+            artist: "Anonimat".into(),
+            length_s: 398.0,
+            ..DeckState::default()
+        };
+        hub.decks.send_replace(BTreeMap::from([(4, d)]));
+    }
+
+    fn analysis() -> TrackInfo {
+        TrackInfo {
+            key: String::new(),
+            title: "Coaster (Durante Remix)".into(),
+            artist: "Anonimat".into(),
+            length_s: 398.0,
+            bpm: 124.0,
+            overview: Some(Waveform {
+                bands: vec!["low".into()],
+                points: 1,
+                seconds_per_point: 1.0,
+                values: vec![9],
+                tint: None,
+            }),
+            detail: None,
+            grid: Some(Grid {
+                markers: vec![
+                    Marker {
+                        seconds: 0.0,
+                        beat: 1,
+                    },
+                    Marker {
+                        seconds: 0.5,
+                        beat: 2,
+                    },
+                ],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_track_seen_before_comes_from_the_store() {
+        let dir = std::env::temp_dir().join(format!("deck-hub-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let hub = DeckHub::new(std::env::temp_dir());
+        hub.keep_tracks_in(dir.clone());
+
+        // Seen once: the device's analysis is kept.
+        fake_device(&hub, Some(analysis()));
+        deck_playing(&hub, "pdl:3:3:78");
+        assert!(hub.track("pdl:3:3:78").await.unwrap().complete());
+        let kept = dir.join("rekordbox");
+        for _ in 0..50 {
+            if kept.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 1);
+
+        // Another day, another player and stick (another key), and the device sends nothing: the kept one.
+        fake_device(&hub, None);
+        deck_playing(&hub, "pdl:1:2:5");
+        let t = hub.track("pdl:1:2:5").await.unwrap();
+        assert_eq!(
+            (t.key.as_str(), t.grid.clone()),
+            ("pdl:1:2:5", analysis().grid)
+        );
+
+        // An unknown track still asks the device (which has nothing): none.
+        hub.decks.send_replace(BTreeMap::new());
+        assert!(hub.track("pdl:1:2:6").await.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

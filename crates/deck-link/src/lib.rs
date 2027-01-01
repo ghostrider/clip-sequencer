@@ -14,6 +14,7 @@ mod model;
 mod net;
 pub mod prolink;
 pub mod stagelinq;
+mod store;
 pub mod tcnet;
 
 pub use hub::{DeckHub, SourceKind};

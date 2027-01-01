@@ -369,13 +369,20 @@ pub fn start(cfg: AppConfig) -> anyhow::Result<App> {
     );
     // Decks tab: the source chosen last time (off by default), not connected until Connect. Its file copies go to the temp folder.
     let decks = deck_link::DeckHub::new(std::env::temp_dir().join("clip-sequencer-decks"));
+    // Waveforms and grids of tracks seen on the decks, for the next time one is played (any player, any medium).
+    decks.keep_tracks_in(data_dir.join("library").join("deck-waveforms"));
     deck_link::prolink::set_player(
         settings
             .prolink_player
             .unwrap_or(deck_link::prolink::DEFAULT_PLAYER),
     );
+    deck_link::prolink::set_as_bridge(!settings.prolink_as_player);
     // Only chosen: the Decks tab's Connect starts it.
-    decks.choose(settings.deck_source);
+    // TCNet is no longer offered in the Decks tab (2026-12-31): Pro DJ Link reads the Pioneer gear directly.
+    decks.choose(match settings.deck_source {
+        deck_link::SourceKind::Tcnet => deck_link::SourceKind::Prolink,
+        s => s,
+    });
     let library = crate::library::Library::open(&data_dir);
     let deck_shifts = crate::deck_clock::DeckShifts::open(&data_dir);
     tokio::spawn(crate::deck_clock::follow(

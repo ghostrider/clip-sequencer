@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Copy and paste steps:** Shift+click selects adjacent steps in a lane, Ctrl+C copies them, Ctrl+V adds them at
   the end of the lane (one undo step). Del removes the selected steps.
 - **Move lanes by dragging** their head up or down.
+- **Waveforms of tracks seen before** are kept (data folder, `library\deck-waveforms`): when a DJ plays a track
+  again, from any player or USB stick, its waveform and beat grid show at once, also if the player can't send them.
 - **Preferences → Remote**: allow other computers and tablets in the network to open the UI (off by default, no
   password; applies at the next start). The tab lists the addresses to open.
 - **Decks tab: Connect / Disconnect.** The drop-down only chooses the DJ system; the sequencer joins its network

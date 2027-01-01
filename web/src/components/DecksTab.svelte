@@ -36,7 +36,6 @@
 
   const SOURCES: { id: DeckSource; label: string }[] = [
     { id: 'stagelinq', label: 'Denon (StageLinQ)' },
-    { id: 'tcnet', label: 'Pioneer (TCNet)' },
     { id: 'prolink', label: 'Pro DJ Link direct' },
   ];
 
@@ -684,16 +683,44 @@
       {#if !view || view.source === 'off'}<option value="off" disabled>Choose DJ system…</option>{/if}
       {#each SOURCES as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
     </select>
-    {#if view?.source === 'tcnet' || view?.source === 'prolink'}
-      <label class="pl-player" title={view.source === 'prolink'
-        ? "The app joins Pro DJ Link as this player number, all the time (saved): the players send their status only to announced devices. Pick one no player of yours uses; 7 and up never collide with a player."
-        : "To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses."}>
+    {#if view?.source === 'tcnet'}
+      <label class="pl-player" title="To read waveforms and beat grids from the players' USB/SD, the app joins Pro DJ Link as this player number while it loads a track (saved). Pick one no player of yours uses.">
         <span>As player</span>
         <select class="pill-select" aria-label="Pro DJ Link player number" value={view.prolinkPlayer ?? 6}
           onchange={(e) => app.send({ cmd: 'set_prolink_player', player: Number((e.currentTarget as HTMLSelectElement).value) })}>
           {#each Array.from({ length: 15 }, (_, i) => i + 1) as p (p)}<option value={p}>{p}</option>{/each}
         </select>
       </label>
+    {/if}
+    {#if view?.source === 'prolink'}
+      <label class="pl-player" title="How the app joins Pro DJ Link, all the time (saved). As the PRO DJ LINK Bridge the mixer sends its channel faders too; the real Bridge (or ShowKontrol) must not run then. As a player: the players' status only, no faders; pick a number no player of yours uses (7 and up never collide).">
+        <span>As</span>
+        <select class="pill-select" aria-label="Pro DJ Link identity" value={(view.prolinkBridge ?? true) ? 0 : (view.prolinkPlayer ?? 6)}
+          onchange={(e) => {
+            const v = Number((e.currentTarget as HTMLSelectElement).value);
+            if (v === 0) {
+              app.send({ cmd: 'set_prolink_bridge', bridge: true });
+            } else {
+              app.send({ cmd: 'set_prolink_player', player: v });
+              app.send({ cmd: 'set_prolink_bridge', bridge: false });
+            }
+          }}>
+          <option value={0}>Bridge (faders)</option>
+          {#each Array.from({ length: 15 }, (_, i) => i + 1) as p (p)}<option value={p}>Player {p}</option>{/each}
+        </select>
+      </label>
+      {#if !(view.prolinkBridge ?? true)}
+        <label class="pl-player" title="Diagnostics: bytes 0x21 and 0x35 of the app's announcement as a player. Applies to the next announcement (about a second); not saved. Beat Link's (02 / 64) is the one the CDJ-3000X answer.">
+          <span>Keep-alive</span>
+          <select class="pill-select" aria-label="Pro DJ Link keep-alive layout" value={view.prolinkLayout ?? 'beatlink'}
+            onchange={(e) => app.send({ cmd: 'set_prolink_layout', layout: (e.currentTarget as HTMLSelectElement).value })}>
+            <option value="beatlink">Beat Link (02 / 64)</option>
+            <option value="3000x">3000X (03 / e4)</option>
+            <option value="03-64">03 / 64</option>
+            <option value="02-e4">02 / e4</option>
+          </select>
+        </label>
+      {/if}
     {/if}
     <button class={["btn connect", { active: view?.active }]} disabled={!view || view.source === 'off'}
       onclick={() => app.send({ cmd: view?.active ? 'decks_disconnect' : 'decks_connect' })}

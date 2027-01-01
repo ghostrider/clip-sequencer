@@ -1149,6 +1149,12 @@ nothing on the timing path); protocol notes: `docs/stagelinq-notes.md`, `docs/tc
 - Commands: `decks_subscribe`, `decks_unsubscribe`, `set_deck_source {source: off|stagelinq|tcnet}`.
 - `GET /api/decks/track?key=…`: the device's analysis of a track (`TrackInfo`: waveforms, beat grid, BPM), or 404
   while the device has none; the hub caches up to 64 tracks and fetches new tracks ahead.
+- **Kept analyses:** every complete analysis (overview, beat grid) the hub gets is kept in
+  `<data-dir>/library/deck-waveforms/<family>/<hash>.json` (family `rekordbox` for Pro DJ Link and TCNet, `engine`
+  for StageLinQ: their grids differ), unless one of the same track is there already. A track is known by artist and
+  title (whitespace and case ignored) and its length within 2 s; device keys are not used (they change with the
+  player and the medium). When a deck plays a track seen before, the kept analysis is used at once, without asking
+  the device; when the device sends no complete analysis, a kept one stands in. Library entries are not created.
 
 **Tagging (M33, §17)** — **Tag** on a deck opens its tag bar; the keys then go to that deck (one at a time).
 Keys act at the playhead, or at the view's centre while panned, snapped to the nearest beat:

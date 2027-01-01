@@ -28,6 +28,11 @@ before you choose another system. The sequencer always starts disconnected.
   air. Close the PRO DJ LINK Bridge and rekordbox on this computer first: only one program gets the players' state.
   Nothing shows on the players.
 
+**Tracks seen before:** the sequencer keeps the waveform and beat grid of every track it has seen on a deck (in
+the data folder, `library\deck-waveforms`). When a DJ plays it again, from any player and any USB stick, the waveform
+is there at once, also when the player can't send it at that moment. A track is recognised by artist, title and
+length. Pioneer and Denon analyses are kept apart.
+
 If the status stays at *waiting*, check that the player (or the Bridge) and this computer are on the same network
 and that Windows' firewall lets the sequencer receive on it. The release folder has **open-firewall.cmd**: double-click
 it once (it asks for administrator rights) to open the ports the DJ systems use. `open-firewall.cmd check` shows which
