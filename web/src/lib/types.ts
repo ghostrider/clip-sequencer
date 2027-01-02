@@ -214,6 +214,7 @@ export type PatternDo =
   | { do: 'new'; id: Uuid; name: string; layer: string }
   | { do: 'duplicate'; id: Uuid; new: Uuid }
   | { do: 'delete'; id: Uuid }
+  | { do: 'move'; id: Uuid; to: number }
   | { do: 'set_bars'; id: Uuid; bars: number }
   | { do: 'add_lane'; id: Uuid; layer: string }
   | { do: 'set_bank'; layer: string; bank: number }

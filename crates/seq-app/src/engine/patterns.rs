@@ -39,6 +39,11 @@ pub enum PatternCommand {
     Delete {
         id: Uuid,
     },
+    /// Moves the pad to place `to` (0-based, in the order after the move; beyond the end = last).
+    Move {
+        id: Uuid,
+        to: usize,
+    },
     SetBars {
         id: Uuid,
         bars: u32,
@@ -289,6 +294,15 @@ impl Engine {
             PatternCommand::Delete { id } => {
                 let i = at(&list, id)?;
                 list.remove(i);
+            }
+            PatternCommand::Move { id, to } => {
+                let i = at(&list, id)?;
+                let to = to.min(list.len() - 1);
+                if i == to {
+                    return Ok(());
+                }
+                let p = list.remove(i);
+                list.insert(to, p);
             }
             PatternCommand::SetBars { id, bars } => {
                 if !PATTERN_BARS.contains(&bars) {

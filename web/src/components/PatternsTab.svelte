@@ -1,6 +1,6 @@
 <script lang="ts">
   // Patterns tab (SPEC §20): above, the shown pattern in the timeline (one lane per layer, A–D from the layer's
-  // bank); below, a pad per pattern: a click shows it, its ▶ plays it from the next bar.
+  // bank); below, a pad per pattern: a click shows it, its ▶ plays it from the next bar; dragged, it moves.
   import { app, PATTERN_BARS, startsIn } from '../lib/app.svelte';
   import { uuid } from '../lib/secure';
   import type { PatternView, Uuid } from '../lib/types';
@@ -19,6 +19,39 @@
   let pv = $derived(app.structure?.patterns ?? null);
   let syncOpen = $state(false);
   let needsSync = $derived(!!pv?.sync && pv.sync.layer.state !== 'ambiguous' && !(pv.sync.layer.state === 'exists' && pv.sync.add.length === 0));
+
+  // Moving pads: drag one onto another, it goes before or after it (left or right half).
+  let dragId = $state<Uuid | null>(null);
+  let dropAt = $state<{ id: Uuid; after: boolean } | null>(null);
+  function padDragStart(e: DragEvent, pid: Uuid) {
+    dragId = pid;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/x-seq-pad', pid);
+    }
+  }
+  function padDragOver(e: DragEvent, pid: Uuid) {
+    if (!dragId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = { id: pid, after: e.clientX > r.left + r.width / 2 };
+  }
+  function padDrop(e: DragEvent) {
+    e.preventDefault();
+    const list = app.patterns.map((p) => p.view.sequence.id);
+    if (dragId && dropAt && dragId !== dropAt.id) {
+      const from = list.indexOf(dragId);
+      let to = list.indexOf(dropAt.id) + (dropAt.after ? 1 : 0);
+      if (from < to) to -= 1;
+      if (from >= 0 && to !== from) app.pattern({ do: 'move', id: dragId, to });
+    }
+    padDragEnd();
+  }
+  function padDragEnd() {
+    dragId = null;
+    dropAt = null;
+  }
 
   let editingName = $state(false);
   let nameText = $state('');
@@ -144,13 +177,17 @@
       {/if}
       <button class="btn" onclick={add}>+ Pattern</button>
     </div>
-    <div class="pads">
+    <div class="pads" role="list">
       {#each app.patterns as p (p.view.sequence.id)}
         {@const s = p.view.sequence}
         {@const playing = app.run(s.id)}
         {@const waits = app.pendingStart(s.id)}
         {@const lost = s.lanes.filter((_, li) => (p.view.resolution?.lanes[li]?.layer ?? 'ok') !== 'ok').map((l) => l.layer)}
-        <div class="pad" class:playing={!!playing} class:waits={!!waits} class:shown={s.id === id} class:lost={lost.length > 0}>
+        <div class="pad" class:playing={!!playing} class:waits={!!waits} class:shown={s.id === id} class:lost={lost.length > 0}
+          class:dragging={dragId === s.id} class:drop-before={dropAt?.id === s.id && !dropAt.after && dragId !== s.id}
+          class:drop-after={dropAt?.id === s.id && dropAt.after && dragId !== s.id}
+          draggable="true" role="listitem" title="Drag to move the pad"
+          ondragstart={(e) => padDragStart(e, s.id)} ondragover={(e) => padDragOver(e, s.id)} ondrop={padDrop} ondragend={padDragEnd}>
           <button class="hit" onclick={() => app.showPattern(s.id)}
             aria-label={`Show ${s.name}`} title="Shows it in the timeline; it plays only with ▶">
             <span class="top"><b>{s.name}</b><span class="bars">{bars(p.bars)}</span></span>
@@ -224,6 +261,11 @@
   .layer.missing { color: var(--err-text); }
   .lost-tag { color: var(--err-text); font-size: 11px; }
   .pad.lost { border-color: var(--err-line); }
+  .pad { position: relative; cursor: grab; }
+  .pad.dragging { opacity: 0.4; }
+  .pad.drop-before::before, .pad.drop-after::after { content: ''; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--accent); border-radius: 2px; }
+  .pad.drop-before::before { left: -8px; }
+  .pad.drop-after::after { right: -8px; }
   .btn.ghost.attention { background: var(--accent-bg); }
   .state { flex: 1; font-size: 13px; color: var(--accent-text); }
 </style>

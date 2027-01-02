@@ -15,6 +15,7 @@ A is the first of the four. Put clips that go together next to each other, and y
   while one plays.
 - **▶** on a pad: the pattern plays from the next bar and loops. Another pad's ▶ takes over on the next bar.
 - ▶ on a pad that is still waiting cancels it. **Stop** or Space ends the pattern and clears its layers.
+- **Drag** a pad onto another to move it: it goes before or after that pad (left or right half). Ctrl+Z undoes it.
 - Change the bank while it plays: each layer goes on with the new clips from its next block.
 - **M** and **S** mute or solo a layer. Layers that aren't in the pattern are left alone.
 

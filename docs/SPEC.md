@@ -1531,7 +1531,9 @@ together.
 - **Bank:** four neighbouring columns of a layer: bank 1 = columns 1–4, bank 2 = 5–8 … A is its first slot. Each
   layer has its own bank, kept per composition and shared by all patterns.
 - **Pad:** a click shows its pattern in the timeline (changes nothing that plays); its ▶ plays the whole pattern
-  (decided 2027-01-01: choosing a pattern to edit must not take over the one that plays).
+  (decided 2027-01-01: choosing a pattern to edit must not take over the one that plays). Dragged onto another
+  pad, a pad moves before or after it (left or right half); the order is kept in `patterns.json` and can be undone
+  (pattern command `move { id, to }`, requested by Uli 2027-01-01).
 
 **Playing.** A pattern runs as a sequence of slot lanes (§4.5): A–D become the columns of the layer's bank, every
 lane is brought to the pattern's length (beyond it: not played; shorter: a rest to the end), it loops, and it starts

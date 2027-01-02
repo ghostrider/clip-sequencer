@@ -3537,3 +3537,45 @@ async fn pattern_lanes_follow_a_renamed_layer() {
     assert_eq!(res.lanes[0].layer, "ok", "found under its new name");
     h.app.shutdown().await;
 }
+
+/// Pads are reordered by a move (undoable); the order is what the file keeps.
+#[tokio::test]
+async fn pads_move_and_the_move_can_be_undone() {
+    let h = harness().await;
+    h.cmd(pattern_cmd(
+        json!({"do": "starter_set", "layers": ["L1", "", ""]}),
+    ));
+    let s = h.structure(|s| s.patterns.patterns.len() >= 3).await;
+    let ids: Vec<Uuid> = s
+        .patterns
+        .patterns
+        .iter()
+        .map(|p| p.view.sequence.id)
+        .collect();
+    // The first to third place.
+    h.cmd(pattern_cmd(json!({"do": "move", "id": ids[0], "to": 2})));
+    let s = h
+        .structure(|s| s.patterns.patterns[2].view.sequence.id == ids[0])
+        .await;
+    let mut want = ids.clone();
+    let first = want.remove(0);
+    want.insert(2, first);
+    assert_eq!(pad_order(&s.patterns), want);
+    // Beyond the end: last.
+    h.cmd(pattern_cmd(json!({"do": "move", "id": ids[1], "to": 999})));
+    let s = h
+        .structure(|s| s.patterns.patterns.last().unwrap().view.sequence.id == ids[1])
+        .await;
+    assert_eq!(pad_order(&s.patterns).len(), ids.len());
+    h.cmd(pattern_cmd(json!({"do": "undo"})));
+    h.cmd(pattern_cmd(json!({"do": "undo"})));
+    let s = h
+        .structure(|s| s.patterns.patterns[0].view.sequence.id == ids[0])
+        .await;
+    assert_eq!(pad_order(&s.patterns), ids);
+    h.app.shutdown().await;
+}
+
+fn pad_order(p: &seq_app::engine::patterns::PatternsView) -> Vec<Uuid> {
+    p.patterns.iter().map(|p| p.view.sequence.id).collect()
+}

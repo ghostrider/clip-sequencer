@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Patterns**: drag a pad onto another to reorder the pads (undoable).
 - **Video Library: Make loop…** in the clip panel: a new DXV clip whose end is crossfaded into its beginning, so
   it loops without a jump (`<name>_loop_<seconds>_seconds.mov`, tagged `auto-loop`); overlap up to half the clip,
   several clips at once, progress and cancel.
