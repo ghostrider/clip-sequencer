@@ -3579,3 +3579,34 @@ async fn pads_move_and_the_move_can_be_undone() {
 fn pad_order(p: &seq_app::engine::patterns::PatternsView) -> Vec<Uuid> {
     p.patterns.iter().map(|p| p.view.sequence.id).collect()
 }
+
+/// Banks kept in sync: several layers get their bank in one command; a bank that isn't there sets none.
+#[tokio::test]
+async fn banks_of_several_layers_are_set_at_once() {
+    let h = harness().await;
+    let count = h
+        .structure(|s| s.patterns.bank_count > 0)
+        .await
+        .patterns
+        .bank_count;
+    h.cmd(pattern_cmd(
+        json!({"do": "set_banks", "banks": {"L1": count - 1, "L2": count - 1}}),
+    ));
+    h.structure(|s| {
+        s.patterns.banks.get("L1") == Some(&(count - 1))
+            && s.patterns.banks.get("L2") == Some(&(count - 1))
+    })
+    .await;
+    h.cmd(pattern_cmd(
+        json!({"do": "set_banks", "banks": {"L1": 0, "L2": count}}),
+    ));
+    h.runtime(|r| r.notices.iter().any(|n| n.contains("no bank")))
+        .await;
+    let s = h.structure(|_| true).await;
+    assert_eq!(
+        s.patterns.banks.get("L1"),
+        Some(&(count - 1)),
+        "all or none"
+    );
+    h.app.shutdown().await;
+}

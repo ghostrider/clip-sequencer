@@ -218,6 +218,7 @@ export type PatternDo =
   | { do: 'set_bars'; id: Uuid; bars: number }
   | { do: 'add_lane'; id: Uuid; layer: string }
   | { do: 'set_bank'; layer: string; bank: number }
+  | { do: 'set_banks'; banks: Record<string, number> }
   | { do: 'edit'; op: EditOp }
   | { do: 'to_sequence'; id: Uuid; new: Uuid }
   | { do: 'starter_set'; layers: string[] }

@@ -385,7 +385,37 @@
   }
   function setBank(layer: string, by: number) {
     const bank = app.bank(layer) + by;
-    if (bank >= 0 && bank < bankCount) app.pattern({ do: 'set_bank', layer, bank });
+    if (bank < 0 || bank >= bankCount) return;
+    if (syncBanks) app.pattern({ do: 'set_banks', banks: Object.fromEntries(patternLayers.map((l) => [l, bank])) });
+    else app.pattern({ do: 'set_bank', layer, bank });
+  }
+
+  // Banks in sync (SPEC §20): all the pattern's layers on the same bank; ‹ › in the toolbar move them all at once.
+  const SYNC_KEY = 'seq.syncBanks';
+  let syncBanks = $state(((): boolean => { try { return localStorage.getItem(SYNC_KEY) === '1'; } catch { return false; } })());
+  let patternLayers = $derived(pattern ? [...new Set(seq.lanes.map((l) => l.layer))] : []);
+  /** The banks the layers would get from a move by `by`, or null when none can move. */
+  function shifted(by: number): Record<string, number> | null {
+    if (!patternLayers.length) return null;
+    const lead = app.bank(patternLayers[0]) + by;
+    const next = patternLayers.map((l) => [l, syncBanks ? lead : app.bank(l) + by] as const);
+    const moved = next.filter(([l, b]) => b >= 0 && b < bankCount && b !== app.bank(l));
+    if (!moved.length || (syncBanks && (lead < 0 || lead >= bankCount))) return null;
+    return Object.fromEntries(syncBanks ? next : moved);
+  }
+  function shiftBanks(by: number) {
+    const banks = shifted(by);
+    if (banks) app.pattern({ do: 'set_banks', banks });
+  }
+  function toggleSync() {
+    syncBanks = !syncBanks;
+    try { localStorage.setItem(SYNC_KEY, syncBanks ? '1' : '0'); } catch { /* not remembered */ }
+    // Turned on: every layer goes to the bank of the top one.
+    if (syncBanks && patternLayers.length) {
+      const bank = app.bank(patternLayers[0]);
+      if (patternLayers.some((l) => app.bank(l) !== bank))
+        app.pattern({ do: 'set_banks', banks: Object.fromEntries(patternLayers.map((l) => [l, bank])) });
+    }
   }
   function bankDrag(e: DragEvent, column: number) {
     e.dataTransfer?.setData('application/x-seq-clip', '{}');
@@ -466,7 +496,17 @@
     <div class="lanehead-col">
       <div class="ruler-spacer">bar.beat
         <button class="curve-toggle" aria-pressed={app.showCurves} onclick={() => app.setShowCurves(!app.showCurves)}
-          title={app.showCurves ? "Hide the opacity curves (they still play)" : "Show each step's opacity curve under its block: drag a point to fade the clip"}>Opacity</button></div>
+          title={app.showCurves ? "Hide the opacity curves (they still play)" : "Show each step's opacity curve under its block: drag a point to fade the clip"}>Opacity</button>
+        {#if pattern && bankCount > 1}
+          <span class="bank-sync">
+            <button class="curve-toggle" aria-pressed={syncBanks} onclick={toggleSync}
+              title={syncBanks ? 'Banks in sync: every layer of the pattern is on the same bank. Click: each layer its own bank again' : 'Keep the banks in sync: every layer of the pattern on the same bank (the top layer\'s), switched together'}>Sync banks</button>
+            <button class="bank-btn" aria-label="All layers: previous bank" disabled={!shifted(-1)} onclick={() => shiftBanks(-1)}
+              title={syncBanks ? 'All layers: previous bank' : 'Every layer one bank back'}>‹</button>
+            <button class="bank-btn" aria-label="All layers: next bank" disabled={!shifted(1)} onclick={() => shiftBanks(1)}
+              title={syncBanks ? 'All layers: next bank' : 'Every layer one bank on'}>›</button>
+          </span>
+        {/if}</div>
       {#each seq.lanes as lane, li (li)}
         {@const res = view.resolution?.lanes[li]}
         {@const state = laneState(li)}

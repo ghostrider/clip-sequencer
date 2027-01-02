@@ -314,4 +314,7 @@ button.pill { cursor: pointer; font: inherit; }
 .curve-block.flat .curve-pt:hover { opacity: 1; }
 .ruler-spacer { gap: 8px; }
 .curve-toggle { margin-left: auto; font: 11px var(--mono); padding: 1px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: none; color: var(--text-2); cursor: pointer; }
+.bank-sync { display: inline-flex; align-items: center; gap: 4px; }
+.bank-sync .curve-toggle { margin-left: 0; }
+.bank-sync .curve-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); background: var(--accent-bg); }
 .curve-toggle[aria-pressed="true"] { border-color: var(--curve); color: var(--curve); background: color-mix(in srgb, var(--curve) 12%, transparent); }

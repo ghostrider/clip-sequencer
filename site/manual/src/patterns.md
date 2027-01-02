@@ -9,6 +9,10 @@ A **bank** is four neighbouring slots of a layer in Resolume: bank 1 is columns 
 A is the first of the four. Put clips that go together next to each other, and you can change all four at once with
 **‹ ›** in the layer's row. Every layer has its own bank; all patterns share it.
 
+**‹ ›** next to **Sync banks** above the rows move every layer of the pattern at once. With **Sync banks** on, all the
+pattern's layers stay on the same bank: turning it on puts them on the top layer's bank, and ‹ › in any row moves them
+all together.
+
 ## Playing
 
 - Click a **pad** to show its pattern in the timeline: nothing that plays changes, so you can edit another pattern

@@ -57,6 +57,10 @@ pub enum PatternCommand {
         layer: String,
         bank: u32,
     },
+    /// Several layers at once (banks kept in sync, SPEC §20): 0-based bank per layer name, all or none.
+    SetBanks {
+        banks: std::collections::BTreeMap<String, u32>,
+    },
     /// A timeline edit (the sequence in it is the pattern's).
     Edit {
         op: EditOp,
@@ -264,7 +268,10 @@ impl Engine {
                 self.stop_patterns();
                 return Ok(());
             }
-            PatternCommand::SetBank { layer, bank } => return self.set_bank(layer, bank),
+            PatternCommand::SetBank { layer, bank } => {
+                return self.set_banks([(layer, bank)].into_iter().collect())
+            }
+            PatternCommand::SetBanks { banks } => return self.set_banks(banks),
             PatternCommand::ToSequence { id, new } => return self.pattern_to_sequence(id, new),
             PatternCommand::Undo => {
                 if let Some(prev) = self.patterns.undo.pop() {
@@ -642,20 +649,19 @@ impl Engine {
         self.not_confirmed.retain(|(s, _), _| *s != id);
     }
 
-    fn set_bank(&mut self, layer: String, bank: u32) -> Result<(), String> {
+    fn set_banks(&mut self, banks: std::collections::BTreeMap<String, u32>) -> Result<(), String> {
         let composition = self
             .composition
             .clone()
             .ok_or("not connected to Resolume")?;
-        if bank >= self.bank_count().max(1) {
+        let count = self.bank_count().max(1);
+        if let Some(bank) = banks.values().find(|b| **b >= count) {
             return Err(format!("there is no bank {}", bank + 1));
         }
-        self.patterns
-            .file
-            .banks
-            .entry(composition)
-            .or_default()
-            .insert(layer, bank);
+        let kept = self.patterns.file.banks.entry(composition).or_default();
+        for (layer, bank) in banks {
+            kept.insert(layer, bank);
+        }
         self.patterns.save();
         self.structure_dirty = true;
         for id in self.active_patterns() {

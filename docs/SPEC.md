@@ -1529,7 +1529,10 @@ together.
   a layer at most once). Blocks are A–D or rests. Layers without a lane are left alone, and so is the layer of a lane
   without blocks.
 - **Bank:** four neighbouring columns of a layer: bank 1 = columns 1–4, bank 2 = 5–8 … A is its first slot. Each
-  layer has its own bank, kept per composition and shared by all patterns.
+  layer has its own bank, kept per composition and shared by all patterns. **Sync banks** above the rows (requested
+  by Uli 2027-01-02, remembered in the browser) keeps the pattern's layers on one bank: on, they go to the top
+  layer's bank and any row's ‹ › moves them all; ‹ › next to it move every layer of the pattern at once, synced or
+  not (`set_banks { banks }`, all or none).
 - **Pad:** a click shows its pattern in the timeline (changes nothing that plays); its ▶ plays the whole pattern
   (decided 2027-01-01: choosing a pattern to edit must not take over the one that plays). Dragged onto another
   pad, a pad moves before or after it (left or right half); the order is kept in `patterns.json` and can be undone

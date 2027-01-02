@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Patterns: Sync banks** next to Opacity keeps all the pattern's layers on the same bank; ‹ › beside it switch every layer's bank at once.
 - **Video Library tags**: the counts follow the filter (of the clips shown, how many have each tag); selected
   tags are framed, come first and clear with a click or their ×; tags none of the shown clips have are greyed out;
   deleting a tag asks first, with the number of clips.
