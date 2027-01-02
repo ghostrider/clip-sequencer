@@ -36,7 +36,9 @@ A clip that ffmpeg can't read is marked **failed**; **Retry failed** tries again
 - The filters: length, size (4K, 1080p, 720p, portrait), codec, alpha, status, rating; **Sort** by folder, name,
   length or rating.
 - **Tags** on the left: click a tag to show only clips with it (several: *all of* or *any of*), Alt+click to hide
-  clips with it.
+  clips with it. Click a selected tag again (or its ×) to stop filtering by it. While you filter, the numbers
+  count the clips shown: pick one tag and the others show how many of those clips also have them; tags none of
+  them have are greyed out. Deleting a tag (🗑) asks first.
 - Move the mouse across a card to see its screenshots.
 
 ## Tagging

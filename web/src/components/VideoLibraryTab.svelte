@@ -8,6 +8,7 @@
   import { copyText } from '../lib/secure';
   import NameTagsDialog from './NameTagsDialog.svelte';
   import MakeLoopDialog from './MakeLoopDialog.svelte';
+  import Dialog from './Dialog.svelte';
   import {
     LENGTHS, NO_FILTERS, RESOLUTIONS, SORTS, STATUSES, buildTree, codecs, fmtDuration, fmtSize, matches, middleShot,
     parseTags, resLabel, scanProgress, sorted, tagCounts, thumbUrl, words, type Filters, type Place, type SortBy, type TreeNode,
@@ -64,7 +65,23 @@
   function clearFilters() {
     f = { ...structuredClone(NO_FILTERS), place: f.place };
   }
+  /** The tag list: selected tags first, then those the filtered clips have, then the others (greyed). `n`: clips
+   *  among those shown, `total`: in the whole library. */
+  const tagList = $derived.by(() => {
+    const inShown = new Map(tagCounts(shown));
+    const rank = (t: string, n: number) => (f.must.includes(t) || f.not.includes(t) ? 0 : n > 0 ? 1 : 2);
+    return allTags
+      .map(([t, total]) => ({ t, total, n: inShown.get(t) ?? 0 }))
+      .sort((a, b) => rank(a.t, a.n) - rank(b.t, b.n) || a.t.localeCompare(b.t));
+  });
+  const shownCount = $derived(shown.filter((c) => !c.missing).length);
+  /** A click on a selected tag clears it; Alt+click switches must ↔ must not. */
   function toggleTag(t: string, exclude: boolean) {
+    if (!exclude && (f.must.includes(t) || f.not.includes(t))) {
+      f.must = f.must.filter((x) => x !== t);
+      f.not = f.not.filter((x) => x !== t);
+      return;
+    }
     const [into, other] = exclude ? ['not', 'must'] as const : ['must', 'not'] as const;
     f[other] = f[other].filter((x) => x !== t);
     f[into] = f[into].includes(t) ? f[into].filter((x) => x !== t) : [...f[into], t];
@@ -255,7 +272,8 @@
   let nameTagsOpen = $state(false);
   let tagText = $state('');
   let tagEdit = $state<{ from: string; to: string } | null>(null);
-  let confirmTagDelete = $state<string | null>(null);
+  /** Tag waiting for the delete dialog, with the clips that have it. */
+  let tagDelete = $state<{ tag: string; clips: number } | null>(null);
   function addTags(ids: number[]) {
     const add = parseTags(tagText);
     if (!add.length || !ids.length) return;
@@ -272,8 +290,7 @@
     tagEdit = null;
   }
   function deleteTag(t: string) {
-    if (confirmTagDelete !== t) { confirmTagDelete = t; return; }
-    confirmTagDelete = null;
+    tagDelete = null;
     app.send({ cmd: 'vlib_tag_delete', tag: t });
     f.must = f.must.filter((x) => x !== t);
     f.not = f.not.filter((x) => x !== t);
@@ -426,7 +443,7 @@
         <button class="mini" style="margin-left:auto" disabled={!clips.length} onclick={() => (nameTagsOpen = true)}
           title="Tags from the file and folder names: artists, sources, packs, words. You choose which">From names…</button></h3>
       <div class="tags">
-        {#each allTags as [t, n] (t)}
+        {#each tagList as { t, n, total } (t)}
           {#if tagEdit?.from === t}
             <span class="row">
               <!-- svelte-ignore a11y_autofocus -->
@@ -434,11 +451,14 @@
               <button class="mini" onclick={renameTag} title="Rename on every clip (into an existing tag: merged)">Rename</button>
             </span>
           {:else}
-            <div class="tagrow" class:must={f.must.includes(t)} class:not={f.not.includes(t)}>
-              <button class="tagname" onclick={(e) => toggleTag(t, e.altKey)} title="{t}: {n} clips">{t}</button>
-              <span class="n">{n}</span>
+            {@const on = f.must.includes(t) || f.not.includes(t)}
+            <div class="tagrow" class:must={f.must.includes(t)} class:not={f.not.includes(t)} class:none={!on && filtered && n === 0}>
+              <button class="tagname" onclick={(e) => toggleTag(t, e.altKey)}
+                title={on ? `${t}: click to stop filtering by it` : filtered ? `${t}: ${n} of the ${shownCount} clips shown · ${total} in all` : `${t}: ${total} clips`}>{t}</button>
+              {#if on}<button class="icon clear" title="Stop filtering by {t}" aria-label="Stop filtering by {t}" onclick={() => toggleTag(t, false)}>×</button>{/if}
+              <span class="n">{filtered ? n : total}</span>
               <button class="icon" title="Rename" onclick={() => (tagEdit = { from: t, to: t })}>✎</button>
-              <button class="icon danger" title="Remove from every clip" onclick={() => deleteTag(t)}>{confirmTagDelete === t ? 'Delete?' : '×'}</button>
+              <button class="icon danger" title="Delete the tag" aria-label="Delete the tag {t}" onclick={() => (tagDelete = { tag: t, clips: total })}>🗑</button>
             </div>
           {/if}
         {:else}
@@ -633,6 +653,17 @@
   </aside>
 </section>
 
+{#if tagDelete}
+  {@const d = tagDelete}
+  <Dialog title="Delete tag" onclose={() => (tagDelete = null)}>
+    <p>Are you sure you want to delete the tag <b>{d.tag}</b>? It will be removed from
+      {d.clips === 1 ? '1 clip' : `${d.clips} clips`}.</p>
+    {#snippet actions()}
+      <button class="btn" onclick={() => (tagDelete = null)}>Cancel</button>
+      <button class="btn danger" onclick={() => deleteTag(d.tag)}>Delete tag</button>
+    {/snippet}
+  </Dialog>
+{/if}
 {#if loopFor}<MakeLoopDialog clips={loopFor} onclose={() => (loopFor = null)} />{/if}
 {#if nameTagsOpen}<NameTagsDialog onclose={() => (nameTagsOpen = false)} />{/if}
 
@@ -679,11 +710,14 @@
   .node.sel .node-name { color: var(--accent-text); font-weight: 600; }
   .node-name.warn { color: var(--err-text); }
   .node .n { padding-right: 6px; }
-  .tagrow { display: flex; align-items: center; gap: 4px; font-size: 12px; border-radius: var(--radius-sm); padding: 0 4px; }
+  .tagrow { display: flex; align-items: center; gap: 4px; font-size: 12px; border-radius: var(--radius-sm); padding: 0 4px; border: 1px solid transparent; }
+  .tagrow.none { opacity: 0.4; }
+  .tagrow .icon.clear { visibility: visible; }
   .tagrow:hover { background: var(--control); }
   .tagrow .icon { visibility: hidden; }
   .tagrow:hover .icon { visibility: visible; }
-  .tagrow.must { background: var(--accent-bg); }
+  .tagrow.must { background: var(--accent-bg); border-color: var(--accent); }
+  .tagrow.not { background: var(--err-bg); border-color: var(--err-line); }
   .tagrow.must .tagname { color: var(--accent-text); font-weight: 600; }
   .tagrow.not .tagname { color: var(--err-text); text-decoration: line-through; }
   .tagname { flex: 1 1 auto; min-width: 0; text-align: left; background: none; border: 0; padding: 3px 0; color: var(--text-2); cursor: pointer; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

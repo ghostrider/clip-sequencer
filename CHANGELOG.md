@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Video Library tags**: the counts follow the filter (of the clips shown, how many have each tag); selected
+  tags are framed, come first and clear with a click or their ×; tags none of the shown clips have are greyed out;
+  deleting a tag asks first, with the number of clips.
 - **Patterns**: drag a pad onto another to reorder the pads (undoable).
 - **Video Library: Make loop…** in the clip panel: a new DXV clip whose end is crossfaded into its beginning, so
   it loops without a jump (`<name>_loop_<seconds>_seconds.mov`, tagged `auto-loop`); overlap up to half the clip,
